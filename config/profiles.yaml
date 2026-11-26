@@ -1,0 +1,13 @@
+default: qwen_mac
+
+providers:
+  mac:
+    env_prefix: MAC            # MAC_BASE_URL, MAC_API_KEY
+  hochschule:
+    env_prefix: HOCHSCHULE
+
+profiles:
+  qwen_mac:
+    provider: mac
+    model: qwen3.8-27b
+    timeout: 600
