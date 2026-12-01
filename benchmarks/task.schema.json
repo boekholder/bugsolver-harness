@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org",
+  "title": "Benchmark Task",
+  "description": "Schema for the validation of coding benchmark tasks",
+  "type": "object",
+  "required": [
+    "task_id",
+    "repo_id",
+    "metadata",
+    "problem",
+    "ground_truth",
+    "patches",
+    "budget",
+    "evaluation",
+    "constraints"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "task_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "repo_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "metadata": {
+      "type": "object",
+      "required": [
+        "lang",
+        "lang_version",
+        "build_tool",
+        "build_tool_version",
+        "framework",
+        "base_commit",
+        "title",
+        "category",
+        "tags",
+        "difficulty_dimensions"
+      ],
+      "properties": {
+        "lang": { "type": "string" },
+        "lang_version": { "type": "string" },
+        "build_tool": { "type": "string" },
+        "build_tool_version": { "type": "string" },
+        "framework": { "type": "string" },
+        "base_commit": { "type": "string", "minLength": 7 },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "difficulty_dimensions": {
+          "type": "object",
+          "required": [
+            "dependency_complexity",
+            "diagnosis_complexity",
+            "repair_complexity",
+            "locality",
+            "test_complexity",
+            "overall_complexity"
+          ],
+          "properties": {
+            "dependency_complexity": { "$ref": "#/$defs/difficultyLevel" },
+            "diagnosis_complexity": { "$ref": "#/$defs/difficultyLevel" },
+            "repair_complexity": { "$ref": "#/$defs/difficultyLevel" },
+            "locality": { "$ref": "#/$defs/difficultyLevel" },
+            "test_complexity": { "$ref": "#/$defs/difficultyLevel" },
+            "overall_complexity": { "$ref": "#/$defs/difficultyLevel" }
+          }
+        }
+      }
+    },
+    "problem": {
+      "type": "object",
+      "required": [
+        "error_desc",
+        "reproduction_steps",
+        "actual_behavior",
+        "expected_behavior",
+        "constraints",
+        "evidence",
+        "hints"
+      ],
+      "properties": {
+        "error_desc": { "type": "string" },
+        "reproduction_steps": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "actual_behavior": { "type": "string" },
+        "expected_behavior": { "type": "string" },
+        "constraints": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "evidence": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "hints": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "ground_truth": {
+      "type": "object",
+      "required": [
+        "description",
+        "root_cause",
+        "locations",
+        "related_components",
+        "expected_files",
+        "expected_symbols"
+      ],
+      "properties": {
+        "description": { "type": "string" },
+        "root_cause": {
+          "type": "object",
+          "required": ["type", "description"],
+          "properties": {
+            "type": { "type": "string" },
+            "description": { "type": "string" }
+          }
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "symbol", "from_line", "to_line"],
+            "properties": {
+              "file": { "type": "string" },
+              "symbol": { "type": "string" },
+              "from_line": {"type":  "integer", "minimum": 1},
+              "to_line": {"type":  "integer", "minimum": 1}
+            }
+          }
+        },
+        "related_components": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "expected_files": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "expected_symbols": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "patches": {
+      "type": "object",
+      "required": [
+        "setup_patch",
+        "test_patch",
+        "gold_patch"
+      ],
+      "properties": {
+        "setup_patch": { "type": "string" },
+        "test_patch": { "type": "string" },
+        "gold_patch": { "type": "string" }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": [
+        "max_steps",
+        "max_tokens",
+        "timeout_s",
+        "max_model_calls",
+        "max_tool_calls",
+        "max_content_tokens",
+        "max_retries"
+      ],
+      "properties": {
+        "max_steps": { "type": "integer", "minimum": 1 },
+        "max_tokens": { "type": "integer", "minimum": 1 },
+        "timeout_s": { "type": "integer", "minimum": 1 },
+        "max_model_calls": { "type": "integer", "minimum": 1 },
+        "max_tool_calls": { "type": "integer", "minimum": 1 },
+        "max_content_tokens": { "type": "integer", "minimum": 1 },
+        "max_retries": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "evaluation": {
+      "type": "object",
+      "required": [
+        "fail_to_pass_tests",
+        "pass_to_pass_tests",
+        "test_runner"
+      ],
+      "properties": {
+        "fail_to_pass_tests": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "pass_to_pass_tests": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "test_runner": {
+          "type": "object",
+          "required": ["command", "timeout_s"],
+          "properties": {
+            "command": { "type": "string" },
+            "timeout_s": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "required": [
+        "edit_scope",
+        "requirements",
+        "max_changed_src_files",
+        "max_changed_src_lines"
+      ],
+      "properties": {
+        "edit_scope": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "requirements": {
+          "type": "array",
+          "items": { "type": "#/$defs/requirements" }
+        },
+        "max_changed_src_files": { "type": "integer", "minimum": 0 },
+        "max_changed_src_lines": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "difficultyLevel": {
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    },
+    "requirements": {
+      "type": "string",
+      "enum": ["preserve_public_api", "modify_only", "no_new_dependencies", "no_new_files", "no_deleted_files"]
+    }
+  }
+}

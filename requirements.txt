@@ -6,3 +6,4 @@ pydantic>=2
 httpx
 python-dotenv
 langfuse
+docker

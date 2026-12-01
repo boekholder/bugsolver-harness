@@ -1,0 +1,13 @@
+diff --git a/src/math_utils/arithmetic.py b/src/math_utils/arithmetic.py
+index 8a77478..e2636ce 100644
+--- a/src/math_utils/arithmetic.py
++++ b/src/math_utils/arithmetic.py
+@@ -7,7 +7,7 @@ def is_prime(n: int) -> bool:
+     """Checks whether an integer n is a prime number."""
+     if n <= 1:
+         return False
+-    if n <= 2:
++    if n <= 3:
+         return True
+     if n % 2 == 0 or n % 3 == 0:
+         return False

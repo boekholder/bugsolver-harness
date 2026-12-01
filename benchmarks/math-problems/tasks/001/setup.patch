@@ -1,0 +1,29 @@
+diff --git a/src/math_utils/arithmetic.py b/src/math_utils/arithmetic.py
+index e2636ce..8a77478 100644
+--- a/src/math_utils/arithmetic.py
++++ b/src/math_utils/arithmetic.py
+@@ -7,7 +7,7 @@ def is_prime(n: int) -> bool:
+     """Checks whether an integer n is a prime number."""
+     if n <= 1:
+         return False
+-    if n <= 3:
++    if n <= 2:
+         return True
+     if n % 2 == 0 or n % 3 == 0:
+         return False
+diff --git a/tests/test_arithmetic.py b/tests/test_arithmetic.py
+index fd3fbe3..11f54f3 100644
+--- a/tests/test_arithmetic.py
++++ b/tests/test_arithmetic.py
+@@ -18,9 +18,8 @@ def test_is_prime_returns_false_for_numbers_smaller_or_equal_one(n):
+     assert is_prime(n) is False
+ 
+ 
+-@pytest.mark.parametrize("n", [2, 3])
+-def test_is_prime_returns_true_for_small_prime_numbers(n):
+-    assert is_prime(n) is True
++def test_is_prime_returns_true_for_small_prime_numbers():
++    assert is_prime(2) is True
+ 
+ 
+ @pytest.mark.parametrize("n", [4, 6, 8, 10, 100])

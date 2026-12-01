@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=../../../task.schema.json
+task_id: 1
+repo_id: 1
+metadata:
+  lang: python
+  lang_version: '3.12'
+  build_tool: ''
+  build_tool_version: ''
+  framework: ''
+  base_commit: f19496da56df859835ffc9313df1e6eef122680c
+  title: Three is not recognized as a prime number.
+  category: business_logic
+  tags:
+    - calculation
+    - math_utils
+    - logic
+  difficulty_dimensions:
+    dependency_complexity: low
+    diagnosis_complexity: low
+    repair_complexity: low
+    locality: low
+    test_complexity: low
+    overall_complexity: low
+problem:
+  error_desc: When calculating prime numbers, the number 3 ist not recognized as a prime number.
+  reproduction_steps:
+    - Call math helper for prime checks with 3 as input.
+  actual_behavior: Using input 3 on prime check, output is True
+  expected_behavior: Using input 3 on prime check, output is True
+  constraints:
+    - Following any changes to the primality check, every number must still be correctly identified as either a prime number or a non-prime number.
+  evidence: []
+  hints: []
+ground_truth:
+  description: is_prime function lacks correct recognition of prime numbers 2 and 3, therefore is_prime(3) returns False
+  root_cause:
+    type: malformed_condition
+    description: instead of returning true on 2 and 3, number 3 is not included in condition
+  locations:
+  - file: src/math_utils/arithmetic.py
+    symbol: is_prime
+    from_line: 10
+    to_line: 10
+  related_components:
+  - src/math_utils/arithmetic.py
+  expected_files:
+  - src/math_utils/arithmetic.py
+  - tests/test_arithmetic.py
+  expected_symbols:
+  - is_prime
+patches:
+  setup_patch: benchmarks/math-problems/tasks/001/setup.patch
+  test_patch: benchmarks/math-problems/tasks/001/test.patch
+  gold_patch: benchmarks/math-problems/tasks/001/gold.patch
+budget:
+  max_steps: 30
+  max_tokens: 30000
+  timeout_s: 300
+  max_model_calls: 50
+  max_tool_calls: 100
+  max_content_tokens: 16384
+  max_retries: 3
+evaluation:
+  fail_to_pass_tests:
+    - tests/test_arithmetic.py::test_is_prime_returns_true_for_small_prime_numbers[3]
+  pass_to_pass_tests:
+    - tests/test_arithmetic.py::test_is_prime_returns_true_for_small_prime_numbers[2]
+    - tests/test_arithmetic.py::test_is_prime_returns_false_for_numbers_smaller_or_equal_one
+    - tests/test_arithmetic.py::test_is_prime_returns_false_for_even_numbers_greater_than_two
+    - tests/test_arithmetic.py::test_is_prime_returns_false_for_multiples_of_three
+    - tests/test_arithmetic.py::test_is_prime_returns_true_for_prime_numbers
+    - tests/test_arithmetic.py::test_is_prime_returns_false_for_odd_composite_numbers
+    - tests/test_arithmetic.py::test_is_prime_returns_false_for_composite_number_with_factor_i_plus_two
+    - tests/test_arithmetic.py::test_is_prime_returns_true_for_large_prime_number
+    - tests/test_arithmetic.py::test_is_prime_returns_false_for_large_composite_number
+  test_runner:
+    command: python -m pytest
+    timeout_s: 120
+constraints:
+  edit_scope:
+  - src/math_utils/arithmetic.py
+  - tests/test_arithmetic.py
+  requirements:
+  - preserve_public_api
+  - modify_only
+  - no_new_dependencies
+  - no_new_files
+  - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 3
