@@ -16,11 +16,12 @@ from pathlib import Path
 
 import yaml
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-from pydantic import BaseModel, ConfigDict, Field
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env", override=False)
+
+from langchain_openai import ChatOpenAI
+from pydantic import BaseModel, ConfigDict, Field
 
 CONFIG_PATH = Path(os.getenv("LLM_CONFIG", PROJECT_ROOT / "config" / "profiles.yaml"))
 
@@ -78,7 +79,7 @@ def _env(prefix: str, key: str, *, default: str | None = None) -> str:
 
 
 def _read_config() -> dict:
-    cfg = yaml.safe_load(CONFIG_PATH.read_text()) or {}
+    cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
     for key in ("profiles", "providers"):
         if not isinstance(cfg.get(key), dict) or not cfg[key]:
             raise ValueError(f"'{key}' is missing or empty in {CONFIG_PATH}.")
@@ -118,7 +119,9 @@ def load_profile(name: str | None = None) -> ResolvedProfile:
         extra_body=pc.extra_body,
     )
 
-
+# TODO: return init_chat_model(**params) -> BaseChatModel
+# TODO: filter None params and add provider specific param handling
+# TODO: add model_provider in profile config -> provider langchain-package needs to be installed!
 def get_llm(profile: str | ResolvedProfile | None = None, **overrides) -> ChatOpenAI:
     """LangChain chat model. Accepts a profile name or an already resolved profile."""
     p = profile if isinstance(profile, ResolvedProfile) else load_profile(profile)

@@ -1,0 +1,25 @@
+repositories:
+  - id: math-problems
+    url: C:\Users\Anwender\PycharmProjects\math-problems
+    default_branch: master
+    checkout_dir: workspace/math-problems
+    clone_depth: null
+    submodules: false
+    docker:
+      dockerfile: benchmarks/math-problems/docker/Dockerfile
+      context: benchmarks/math-problems/docker
+      compose_file: null
+      image: bugfix-python312:latest
+    source_paths: [src]
+    test_paths: [tests]
+    editable_paths:
+      - src
+      - tests
+    readonly_paths: []
+    test_runners:
+      - name: unit-all
+        command: python -m pytest -q
+        timeout_s: 120
+        cwd: math-problems # relative to /workspace inside the container
+        scope: tests
+    task_registry: benchmarks/math-problems/tasks/task_registry.yaml

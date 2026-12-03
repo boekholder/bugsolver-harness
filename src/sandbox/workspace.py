@@ -1,0 +1,88 @@
+from __future__ import annotations
+import os, shutil, stat, subprocess, tarfile, tempfile
+from pathlib import Path
+from typing import Literal
+
+from repository.repo_config import RepoConfig
+from sandbox.git_util import git, AGENT_REF
+from tasks.task import BenchmarkTask
+
+KeepPolicy = Literal["never", "on_failure", "always"]
+
+
+def _force_remove(func, path, _exc):
+    """Windows: .git objects are read-only, so chmod and retry."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+def _rmtree(path: Path) -> None:
+    shutil.rmtree(path, onexc=_force_remove)   # Python >= 3.12
+
+
+class Workspace:
+    """
+    Isolated per-task working copy. No history: only the buggy state exists, so there is
+    nothing to leak (no future commits, no gold fix).
+    Layout: <root>/<repo.id>/   with commits `base` -> `buggy` (tag BUGGY_REF)
+    """
+
+    def __init__(self, repo: RepoConfig, task: BenchmarkTask, root: Path,
+                 source: Path, keep: KeepPolicy = "on_failure"):
+        self.repo, self.task, self.root = repo, task, root.resolve()
+        self.path = self.root / repo.id
+        self.source = source
+        self.keep: KeepPolicy = keep
+        self.failed = False          # engine sets this to True if the task was not resolved
+
+    # ---------- Lifecycle ----------
+    def __enter__(self) -> "Workspace":
+        if self.root.exists():       # leftover from a crashed run
+            _rmtree(self.root)
+        self.path.mkdir(parents=True)
+        try:
+            self._export_base_commit()
+            self._init_repo()
+            self._apply_setup_patch()
+        except BaseException:
+            self._finalize(failed=True)   # __exit__ is not called if __enter__ raises
+            raise
+        return self
+
+    def __exit__(self, exc_type, *_) -> None:
+        self._finalize(failed=self.failed or exc_type is not None)
+
+    def _finalize(self, failed: bool) -> None:
+        keep = self.keep == "always" or (self.keep == "on_failure" and failed)
+        if keep:
+            print(f"[workspace kept] {self.path}")
+        elif self.root.exists():
+            _rmtree(self.root)
+
+    # ---------- Setup steps ----------
+    def _export_base_commit(self) -> None:
+        """git archive: snapshot of the commit without history. """
+        with tempfile.TemporaryFile() as err:
+            proc = subprocess.Popen(
+                ["git", "-c", "core.autocrlf=false", "archive", "--format=tar",
+                 self.task.metadata.base_commit],
+                cwd=self.source, stdout=subprocess.PIPE, stderr=err)
+            with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
+                tar.extractall(self.path, filter="data")
+            rc = proc.wait()
+            if rc != 0:
+                err.seek(0)
+                raise RuntimeError(f"git archive failed: {err.read().decode(errors='replace')}")
+
+    def _init_repo(self) -> None:
+        git("init", "--quiet", cwd=self.path)
+        git("config", "core.autocrlf", "false", cwd=self.path)
+        git("config", "user.name", "harness", cwd=self.path)
+        git("config", "user.email", "harness@localhost", cwd=self.path)
+        git("add", "-A", cwd=self.path)
+        git("commit", "--quiet", "-m", "base", cwd=self.path)
+
+    def _apply_setup_patch(self) -> None:
+        git("apply", str(self.task.patches.setup_patch), cwd=self.path)
+        git("add", "-A", cwd=self.path)
+        git("commit", "--quiet", "--allow-empty", "-m", "buggy state", cwd=self.path)
+        git("tag", AGENT_REF, cwd=self.path)

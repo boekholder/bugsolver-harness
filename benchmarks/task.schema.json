@@ -4,7 +4,7 @@
   "description": "Schema for the validation of coding benchmark tasks",
   "type": "object",
   "required": [
-    "task_id",
+    "id",
     "repo_id",
     "metadata",
     "problem",
@@ -19,22 +19,17 @@
     "$schema": {
       "type": "string"
     },
-    "task_id": {
-      "type": "integer",
-      "minimum": 1
+    "id": {
+      "type": "string"
     },
     "repo_id": {
-      "type": "integer",
-      "minimum": 1
+      "type": "string"
     },
     "metadata": {
       "type": "object",
       "required": [
         "lang",
         "lang_version",
-        "build_tool",
-        "build_tool_version",
-        "framework",
         "base_commit",
         "title",
         "category",
@@ -205,14 +200,7 @@
           "type": "array",
           "items": { "type": "string" }
         },
-        "test_runner": {
-          "type": "object",
-          "required": ["command", "timeout_s"],
-          "properties": {
-            "command": { "type": "string" },
-            "timeout_s": { "type": "integer", "minimum": 1 }
-          }
-        }
+        "test_runner": { "type": "string" }
       }
     },
     "constraints": {

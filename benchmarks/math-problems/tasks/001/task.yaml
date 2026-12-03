@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=../../../task.schema.json
-task_id: 1
-repo_id: 1
+id: "1"
+repo_id: math-problems
+
 metadata:
   lang: python
   lang_version: '3.12'
@@ -21,6 +22,7 @@ metadata:
     locality: low
     test_complexity: low
     overall_complexity: low
+
 problem:
   error_desc: When calculating prime numbers, the number 3 ist not recognized as a prime number.
   reproduction_steps:
@@ -31,6 +33,7 @@ problem:
     - Following any changes to the primality check, every number must still be correctly identified as either a prime number or a non-prime number.
   evidence: []
   hints: []
+
 ground_truth:
   description: is_prime function lacks correct recognition of prime numbers 2 and 3, therefore is_prime(3) returns False
   root_cause:
@@ -48,10 +51,12 @@ ground_truth:
   - tests/test_arithmetic.py
   expected_symbols:
   - is_prime
+
 patches:
-  setup_patch: benchmarks/math-problems/tasks/001/setup.patch
-  test_patch: benchmarks/math-problems/tasks/001/test.patch
-  gold_patch: benchmarks/math-problems/tasks/001/gold.patch
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
 budget:
   max_steps: 30
   max_tokens: 30000
@@ -60,6 +65,7 @@ budget:
   max_tool_calls: 100
   max_content_tokens: 16384
   max_retries: 3
+
 evaluation:
   fail_to_pass_tests:
     - tests/test_arithmetic.py::test_is_prime_returns_true_for_small_prime_numbers[3]
@@ -73,9 +79,8 @@ evaluation:
     - tests/test_arithmetic.py::test_is_prime_returns_false_for_composite_number_with_factor_i_plus_two
     - tests/test_arithmetic.py::test_is_prime_returns_true_for_large_prime_number
     - tests/test_arithmetic.py::test_is_prime_returns_false_for_large_composite_number
-  test_runner:
-    command: python -m pytest
-    timeout_s: 120
+  test_runner: unit-all
+
 constraints:
   edit_scope:
   - src/math_utils/arithmetic.py
