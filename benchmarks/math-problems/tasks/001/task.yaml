@@ -60,7 +60,7 @@ patches:
 budget:
   max_steps: 30
   max_tokens: 30000
-  timeout_s: 300
+  timeout_s: 600
   max_model_calls: 50
   max_tool_calls: 100
   max_content_tokens: 16384

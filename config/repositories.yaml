@@ -20,6 +20,6 @@ repositories:
       - name: unit-all
         command: python -m pytest -q
         timeout_s: 120
-        cwd: math-problems # relative to /workspace inside the container
+        cwd: math-problems # relative to /workspace inside the container; enter full dir relative to project root!
         scope: tests
     task_registry: benchmarks/math-problems/tasks/task_registry.yaml

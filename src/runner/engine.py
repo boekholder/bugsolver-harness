@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json, time
+import logging
 import uuid
 from pathlib import Path
 from typing import Callable
@@ -16,7 +17,17 @@ from tasks.task import BenchmarkTask
 from tools.tools import build_tools
 
 from langfuse.langchain import CallbackHandler
+from langfuse import get_client
 
+# TODO: temporary:  move to something like langfuse_handler
+def _flush_langfuse_safely(handler) -> None:
+    if not handler:
+        return
+    try:
+        client = getattr(handler, "client", None) or get_client()
+        client.flush()
+    except Exception as flush_err:
+        print("Langfuse flush failed: %s", flush_err)
 
 class Engine:
 
@@ -49,6 +60,7 @@ class Engine:
             with Workspace(repo, task, self.run_root / task.id, source, keep=self.keep) as ws, \
                     Sandbox(self.docker, repo, task, ws.path) as sb:
                 result = agent.run(task.problem, build_tools(sb), task.budget, config=lf_config)
+                _flush_langfuse_safely(self.langfuse_handler)
                 patch = sb.get_patch()
                 resolved, eval_out = sb.evaluate()
                 ws.failed = not resolved
