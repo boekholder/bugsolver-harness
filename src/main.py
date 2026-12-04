@@ -24,9 +24,9 @@ def main(argv: list[str] | None = None) -> int:
     repos = load_repos(root / "config/repositories.yaml", selected_repos)
     tasks = load_tasks(repos, root)
     engine = Engine(
-        repos,
-        root,
-        root / "runs/react-v1",
+        repos=repos,
+        project_root=root,
+        run_root=root / "runs/react-v1",
         agent_factory=lambda: ReActAgent(selected_profile))
 
     engine.run_all(tasks, root / "runs/react-v1/results.jsonl")
