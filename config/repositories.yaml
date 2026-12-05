@@ -1,7 +1,7 @@
 repositories:
   - id: math-problems
-    url: C:\Users\Anwender\PycharmProjects\math-problems
-    default_branch: master
+    url: https://github.com/boekholder/math-problems.git
+    default_branch: main
     checkout_dir: workspace/math-problems
     clone_depth: null
     submodules: false

@@ -218,7 +218,7 @@
         },
         "requirements": {
           "type": "array",
-          "items": { "type": "#/$defs/requirements" }
+          "items": { "$ref": "#/$defs/requirements" }
         },
         "max_changed_src_files": { "type": "integer", "minimum": 0 },
         "max_changed_src_lines": { "type": "integer", "minimum": 0 }

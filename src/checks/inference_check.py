@@ -15,7 +15,7 @@ import httpx
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import tool
 
-from inference.llm import get_llm, load_profile
+from ..inference.llm import get_llm, load_profile
 from .smoke import SmokeRunner
 
 
