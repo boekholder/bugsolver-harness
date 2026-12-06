@@ -35,18 +35,6 @@ class DockerManager:
         self.client.images.build(path=str(context), dockerfile=dockerfile.as_posix(),
                                  tag=cfg.image, rm=True)
 
-# TODO: add parent task class
-def prepare_workspace(repo: RepoConfig, task: BenchmarkTask, run_dir: Path) -> Path:
-    """Clones the repo in isolation for a task and checks out buggy state."""
-    run_dir.mkdir(parents=True, exist_ok=True)
-    host_dir = run_dir / repo.id
-    # TODO: maybe add clone depth
-    git("-c", "core.autocrlf=false", "clone", repo.url, str(host_dir), cwd=run_dir)
-    git("config", "core.autocrlf", "false", cwd=host_dir)
-    git("checkout", "--quiet", task.metadata.base_commit, cwd=host_dir)
-    return host_dir
-
-
 @dataclass
 class ExecResult:
     exit_code: int
@@ -98,7 +86,7 @@ class Sandbox:
     def resolve_read(self, path: str) -> Path:
         rel = self._rel(path)
         r = self.repo
-        if rel != "." and not self._under(rel, r.source_paths + r.test_paths + r.editable_paths):
+        if rel != "." and not self._under(rel, r.editable_paths + r.readonly_paths):
             raise SandboxError(f"Reading not permitted: {path}")
         return self.host_dir / rel
 

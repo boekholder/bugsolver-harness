@@ -1,0 +1,13 @@
+diff --git a/src/math_utils/geometry.py b/src/math_utils/geometry.py
+index 2ae73be..2c7fc58 100644
+--- a/src/math_utils/geometry.py
++++ b/src/math_utils/geometry.py
+@@ -41,5 +41,6 @@ def sector_area_from_points(
+     radius = distance_2d(center, edge)
+     full_area = circle_area(radius)
+ 
+-    fraction = angle_degrees / (2.0 * math.pi)
++    angle_rad = degrees_to_radians(angle_degrees)
++    fraction = angle_rad / (2.0 * math.pi)
+     return full_area * fraction
+\ No newline at end of file

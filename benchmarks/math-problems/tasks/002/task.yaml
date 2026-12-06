@@ -1,0 +1,85 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: mp-sector-area
+repo_id: math-problems
+metadata:
+  lang: python
+  lang_version: '3.12'
+  build_tool: ''
+  build_tool_version: ''
+  framework: ''
+  base_commit: 820c2e5c10af78b66e78e26eeffe0445432ff769
+  title: TODO
+  category: business_logic
+  tags:
+    - calculation
+    - math_utils
+    - logic
+  difficulty_dimensions:
+    dependency_complexity: low
+    diagnosis_complexity: low
+    repair_complexity: low
+    locality: low
+    test_complexity: low
+    overall_complexity: low
+problem:
+  error_desc: "When calculating areas of circle sectors from a center point, an edge point, and an angle, the resulting area does not match the expected fraction of the full circle."
+  reproduction_steps:
+    - "Call the math helper for sector areas with a center point, an edge point, and a 180-degree angle."
+    - "Compare the returned area against half of the full circle area derived from the distance between the two points."
+  actual_behavior: "Returns a scaled area that overestimates the sector size by a large constant factor instead of producing half the circle area for a 180-degree angle."
+  expected_behavior: "Returns the circular sector area matching the angle's proportion of the full circle based on the distance between the center and edge points."
+  constraints:
+    - "Preserve existing behavior of surrounding geometric distance, circle area, and angle conversion helpers."
+  evidence: []
+  hints: []
+ground_truth:
+  description: "sector_area_from_points mixes angular units by dividing angle_degrees directly by 2.0 * math.pi instead of computing the sector fraction in consistent units."
+  root_cause:
+    type: "unit_mismatch"
+    description: "sector_area_from_points divides angle_degrees directly by 2.0 * math.pi instead of converting angle_degrees to radians via degrees_to_radians(angle_degrees) before dividing by 2.0 * math.pi (or dividing angle_degrees by 360.0)."
+  locations:
+  - file: src/math_utils/geometry.py
+    symbol: sector_area_from_points
+    from_line: 44
+    to_line: 44
+  related_components:
+  - src/math_utils/geometry.py
+  expected_files:
+  - src/math_utils/geometry.py
+  - tests/test_geometry.py
+  expected_symbols:
+  - sector_area_from_points
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+budget:
+  max_steps: 30
+  max_tokens: 250000
+  timeout_s: 900
+  max_model_calls: 50
+  max_tool_calls: 100
+  max_content_tokens: 16384
+  max_retries: 3
+evaluation:
+  fail_to_pass_tests:
+    - tests/test_geometry.py::test_sector_area_from_points_positive_angles
+    - tests/test_geometry.py::test_sector_area_from_points_negative_angle
+  pass_to_pass_tests:
+    - tests/test_geometry.py::test_sector_area_from_points_zero_angle_is_zero
+    - tests/test_geometry.py::test_sector_area_from_points_same_center_and_edge_gives_zero_area
+    - tests/test_geometry.py::test_sector_area_from_points_edge_on_different_axes_same_radius
+    - tests/test_geometry.py::test_sector_area_from_points_negative_radius_from_invalid_setup_raises
+  test_runner: unit-all
+constraints:
+  edit_scope:
+  - src/math_utils/geometry.py
+  - tests/test_geometry.py
+  requirements:
+  - preserve_public_api
+  - modify_only
+  - no_new_dependencies
+  - no_new_files
+  - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 3

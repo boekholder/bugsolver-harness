@@ -1,0 +1,49 @@
+diff --git a/src/math_utils/geometry.py b/src/math_utils/geometry.py
+index 2c7fc58..2ae73be 100644
+--- a/src/math_utils/geometry.py
++++ b/src/math_utils/geometry.py
+@@ -41,6 +41,5 @@ def sector_area_from_points(
+     radius = distance_2d(center, edge)
+     full_area = circle_area(radius)
+ 
+-    angle_rad = degrees_to_radians(angle_degrees)
+-    fraction = angle_rad / (2.0 * math.pi)
++    fraction = angle_degrees / (2.0 * math.pi)
+     return full_area * fraction
+\ No newline at end of file
+diff --git a/tests/test_geometry.py b/tests/test_geometry.py
+index 5af6329..8aa6266 100644
+--- a/tests/test_geometry.py
++++ b/tests/test_geometry.py
+@@ -281,31 +281,6 @@ def test_angle_conversion_radians_to_degrees_and_back(radians):
+ # sector_area_from_points
+ # ============================================================
+ 
+-@pytest.mark.parametrize(
+-    ("center", "edge", "angle_degrees", "expected_fraction"),
+-    [
+-        ((0.0, 0.0), (2.0, 0.0), 180.0, 0.5),
+-        ((1.0, 1.0), (4.0, 5.0), 90.0, 0.25),
+-        ((0.0, 0.0), (3.0, 0.0), 360.0, 1.0),
+-        ((-3.0, 4.0), (0.0, 0.0), 45.0, 0.125),
+-        ((0.0, 0.0), (1.0, 0.0), 720.0, 2.0),
+-    ],
+-)
+-def test_sector_area_from_points_positive_angles(
+-    center, edge, angle_degrees, expected_fraction
+-):
+-    radius = math.hypot(edge[0] - center[0], edge[1] - center[1])
+-    expected = math.pi * (radius ** 2) * expected_fraction
+-
+-    actual = sector_area_from_points(center, edge, angle_degrees=angle_degrees)
+-    assert actual == pytest.approx(expected)
+-
+-
+-def test_sector_area_from_points_negative_angle():
+-    actual = sector_area_from_points((0.0, 0.0), (2.0, 0.0), angle_degrees=-90.0)
+-    expected = -0.25 * math.pi * (2.0 ** 2)
+-    assert actual == pytest.approx(expected)
+-
+ def test_sector_area_from_points_zero_angle_is_zero():
+     area = sector_area_from_points((1.0, -2.0), (4.0, 2.0), angle_degrees=0.0)
+     assert isinstance(area, float)

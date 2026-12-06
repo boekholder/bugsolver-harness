@@ -21,9 +21,9 @@ def _rmtree(path: Path) -> None:
 
 class Workspace:
     """
-    Isolated per-task working copy. No history: only the buggy state exists, so there is
+    Isolated per-task working copy. No history: only the setup state exists, so there is
     nothing to leak (no future commits, no gold fix).
-    Layout: <root>/<repo.id>/   with commits `base` -> `buggy` (tag BUGGY_REF)
+    Layout: <root>/<repo.id>/   with commits `base` -> `setup` (tag AGENT_REF)
     """
 
     def __init__(self, repo: RepoConfig, task: BenchmarkTask, root: Path,
@@ -84,5 +84,5 @@ class Workspace:
     def _apply_setup_patch(self) -> None:
         git("apply", str(self.task.patches.setup_patch), cwd=self.path)
         git("add", "-A", cwd=self.path)
-        git("commit", "--quiet", "--allow-empty", "-m", "buggy state", cwd=self.path)
+        git("commit", "--quiet", "--allow-empty", "-m", "setup state", cwd=self.path)
         git("tag", AGENT_REF, cwd=self.path)

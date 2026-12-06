@@ -1,6 +1,5 @@
 from __future__ import annotations
 import json, time
-import logging
 import uuid
 from pathlib import Path
 from typing import Callable
@@ -46,7 +45,10 @@ class Engine:
     def run_task(self, task: BenchmarkTask) -> dict:
         repo = self.repos[task.repo_id]
         agent = self.agent_factory()
+        # record task information -> metadata + run results
         record = {"task_id": task.id, "repo": repo.id, "agent": agent.describe()}
+
+        # config langfuse for observability
         lf_config: RunnableConfig = {  # Langfuse, see below
             "callbacks": [self.langfuse_handler] if self.langfuse_handler else [],
             "run_name": task.id,
@@ -56,20 +58,34 @@ class Engine:
         }
         t0 = time.time()
         try:
+            # Resolve repository source (local/web) and ensure base commit exists
             source = self.sources.resolve(repo, task.metadata.base_commit)
+
+            # Workspace -> create repo workspace, init git repo, apply base commit, inject task setup
+            # Sandbox -> create docker image, bind mount workspace,start docker container, exec file operations
             with Workspace(repo, task, self.run_root / task.id, source, keep=self.keep) as ws, \
                     Sandbox(self.docker, repo, task, ws.path) as sb:
+
+                # agent execution
                 result = agent.run(task.problem, build_tools(sb), task.budget, config=lf_config)
+
+                # commit task trace to langfuse client
                 _flush_langfuse_safely(self.langfuse_handler)
+
+                # extract agent patch
                 patch = sb.get_patch()
+
+                # run evals
                 resolved, eval_out = sb.evaluate()
                 ws.failed = not resolved
+
             record |= {"status": result.status, "resolved": resolved, "steps": result.steps,
                        "tool_calls": result.tool_calls, "input_tokens": result.input_tokens,
                        "output_tokens": result.output_tokens, "patch": patch,
                        "eval_output": eval_out, "trace": result.trace}
         except Exception as e:
             record |= {"status": "error", "resolved": False, "error": f"{type(e).__name__}: {e}"}
+
         record["duration_s"] = round(time.time() - t0)
         return record
 
@@ -79,6 +95,8 @@ class Engine:
         for task in tasks:
             rec = self.run_task(task)
             results.append(rec)
+
+            # write task results in out_file
             with open(out_file, "a", encoding="utf-8") as f:   # JSONL
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             print(f"{task.id}: resolved={rec['resolved']} status={rec['status']}")
