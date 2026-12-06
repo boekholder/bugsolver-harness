@@ -7,11 +7,10 @@ from repository.repo_config import load_repos
 from runner.engine import Engine
 from tasks.task import load_tasks
 
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="bugsolver-harness: Agent based automated bug fixing")
     parser.add_argument("--repos", nargs="+", help="repository ids for benchmarks", required=False)
-    parser.add_argument("--profile", default=None,  help="repository ids for benchmarks", required=False)
+    parser.add_argument("--profile", default=None,  help="inference provider profile", required=False)
     return parser.parse_args(argv)
 
 def main(argv: list[str] | None = None) -> int:

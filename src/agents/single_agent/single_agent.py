@@ -203,19 +203,20 @@ class ReActAgent:
             msgs, trace, n_calls = [], [], 0
             status, summary = "running", ""
 
-            #
             last_msg = state["messages"][-1]
             if not isinstance(last_msg, AIMessage) or not last_msg.tool_calls:
                 return {"status": status, "summary": summary}
 
             for call in last_msg.tool_calls:
                 if call["name"] == "submit":
+                    #TODO: invoke toolmap submit tool and append to trace
                     status, summary = "submitted", call["args"].get("summary", "")
                     break
                 try:
                     obs = str(tool_map[call["name"]].invoke(call["args"], config))
                 except KeyError:
                     obs = f"Unknown tool: {call['name']}"
+                #TODO: maybe redundant -> tool factory error handling
                 except Exception as e:                      # e.g. argument validation
                     obs = f"Error: {type(e).__name__}: {e}"
                 obs = _truncate(obs, max_chars)

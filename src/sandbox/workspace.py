@@ -61,17 +61,16 @@ class Workspace:
     # ---------- Setup steps ----------
     def _export_base_commit(self) -> None:
         """git archive: snapshot of the commit without history. """
-        with tempfile.TemporaryFile() as err:
-            proc = subprocess.Popen(
+        with tempfile.TemporaryDirectory() as td:
+            tar_path = Path(td) / "base.tar"
+            r = subprocess.run(
                 ["git", "-c", "core.autocrlf=false", "archive", "--format=tar",
-                 self.task.metadata.base_commit],
-                cwd=self.source, stdout=subprocess.PIPE, stderr=err)
-            with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
+                 "-o", str(tar_path), self.task.metadata.base_commit],
+                cwd=self.source, capture_output=True)
+            if r.returncode != 0:
+                raise RuntimeError(f"git archive failed: {r.stderr.decode(errors='replace')}")
+            with tarfile.open(tar_path, "r:") as tar:
                 tar.extractall(self.path, filter="data")
-            rc = proc.wait()
-            if rc != 0:
-                err.seek(0)
-                raise RuntimeError(f"git archive failed: {err.read().decode(errors='replace')}")
 
     def _init_repo(self) -> None:
         git("init", "--quiet", cwd=self.path)

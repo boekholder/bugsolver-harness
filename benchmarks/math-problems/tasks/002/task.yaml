@@ -8,7 +8,7 @@ metadata:
   build_tool_version: ''
   framework: ''
   base_commit: 820c2e5c10af78b66e78e26eeffe0445432ff769
-  title: TODO
+  title: Calculating areas of circle sectors from 2d points
   category: business_logic
   tags:
     - calculation
