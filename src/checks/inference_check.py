@@ -43,7 +43,7 @@ def test_reachability(r: SmokeRunner, p) -> bool:
         r.warn("Availability", "Server reachable, /models does not return JSON, skip model matching")
         return True
 
-    r.ok("Availability", f"Models according to server: {ids[:5]}")
+    r.ok("Availability", f"Models according to server: {ids[:10]}")
     if ids and p.model not in ids:
         r.warn("Model name", f"'{p.model}' not in the list of available models")
     return True

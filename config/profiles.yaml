@@ -11,3 +11,7 @@ profiles:
     provider: mac
     model: qwen3.8-27b
     timeout: 600
+  qwenMoE_mac:
+    provider: mac
+    model: qwen3.6-35ba3b
+    timeout: 600
