@@ -27,7 +27,6 @@ class RepoConfig:
     default_branch: str
     docker: DockerConfig
     test_runners: tuple[TestRunnerConfig, ...]
-    clone_depth: int | None = None
     submodules: bool = False
     checkout_dir: str | None = None
     source_paths: tuple[str, ...] = ()

@@ -3,7 +3,6 @@ repositories:
     url: https://github.com/boekholder/math-problems.git
     default_branch: main
     checkout_dir: workspace/math-problems
-    clone_depth: null
     submodules: false
     docker:
       dockerfile: benchmarks/math-problems/docker/Dockerfile
