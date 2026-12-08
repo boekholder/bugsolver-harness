@@ -2,7 +2,6 @@ repositories:
   - id: math-problems
     url: https://github.com/boekholder/math-problems.git
     default_branch: main
-    checkout_dir: workspace/math-problems
     submodules: false
     docker:
       dockerfile: benchmarks/math-problems/docker/Dockerfile
@@ -15,10 +14,14 @@ repositories:
       - src
       - tests
     readonly_paths: []
+    ignore_patterns: [] # list .gitignore style patterns that are not already included in repositories .gitignore file, so that they won't appear on agent file operations
     test_runners:
-      - name: unit-all
-        command: python -m pytest -q
-        timeout_s: 120
-        cwd: math-problems # relative to /workspace inside the container; enter full dir relative to project root!
-        scope: tests
+      - name: unit-all # identifier
+        description: execute unit tests via pytest # short desc for agent
+        command: ["python", "-m", "pytest", "-q"] # base command
+        target_args: ["{target}"] # if runner supports target file/dir write specific cli syntax to address target
+        test_args: ["{target}::{test}"] # if runner supports executing single test write specific cli syntax to address test
+        timeout_s: 120 # prevent infinite loops locks etc. in test code
+        cwd: math-problems # relative to /workspace inside the container; enter full dir relative to project root to execute command!
+        scope: tests # project folder the test runner applies to
     task_registry: benchmarks/math-problems/tasks/task_registry.yaml

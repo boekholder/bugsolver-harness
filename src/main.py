@@ -7,6 +7,8 @@ from repository.repo_config import load_repos
 from runner.engine import Engine
 from tasks.task import load_tasks
 
+import faulthandler; faulthandler.dump_traceback_later(120, repeat=True)
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="bugsolver-harness: Agent based automated bug fixing")
     parser.add_argument("--repos", nargs="+", help="repository ids for benchmarks", required=False)

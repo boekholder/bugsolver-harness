@@ -18,47 +18,60 @@ def _safe(fn):
             return f"Error: {type(e).__name__}: {e}"
     return wrapper
 
+
 def build_tools(sb: Sandbox) -> list[BaseTool]:
 
     @tool
     @_safe
-    def read_file(path: str) -> str:
-        """Reads a file. `path` is relative to the repo root, e.g., 'src/utils.py'."""
-        return sb.read_file(path)
+    def read_file(path: str, start: int = 1, end: int | None = None) -> str:
+        """Reads a file with line numbers. `path` is relative to the repo root.
+        Optional `start`/`end` (1-based, inclusive) select a line range.
+        Large files are truncated; the header shows the total line count."""
+        return sb.files.read_lines(path, start, end)
 
     @tool
     @_safe
     def list_dir(path: str = ".") -> str:
-        """Lists the contents of a directory (relative to the repo root)"""
-        return sb.list_dir(path)
+        """Lists the contents of a directory (relative to the repo root)."""
+        return sb.files.list_dir(path)
 
     @tool
     @_safe
-    def grep(pattern: str, path: str = ".") -> str:
-        """Searches for a regex in source and test files. Returns 'file:line: content'."""
-        return sb.grep(pattern, path)
+    def search_files(pattern: str, path: str = ".", glob: str | None = None,
+                     case_sensitive: bool = True) -> str:
+        """Searches for an extended regex (ERE) in source and test files.
+        Returns 'file:line:content' per hit. `path`: file or directory to restrict to.
+        `glob`: filename filter such as '*.py'. Use read_file with start/end to see context."""
+        return sb.files.search(pattern, path, glob, case_sensitive)
 
     @tool
     @_safe
     def edit_file(path: str, old: str, new: str) -> str:
         """Replaces `old` with `new` in the file. `old` must occur exactly once."""
-        content = sb.read_file(path)
+        content = sb.files.read_file(path)          # raw, without line numbers
         n = content.count(old)
         if n != 1:
             return f"Error: 'old' appears {n} times; it must appear exactly once."
-        sb.write_file(path, content.replace(old, new))
+        sb.files.write_file(path, content.replace(old, new))
         return "OK"
 
-    @tool
-    @_safe
-    def run_tests(target: str = "") -> str:
-        """Runs tests. Optional `target` (file or directory, e.g., 'tests/test_x.py')."""
-        res = sb.run_tests(target=target)
+    def run_tests(target: str = "", test: str | None = None, runner: str | None = None) -> str:
+        res = sb.run_tests(target=target, test=test, runner_name=runner)
         return f"exit_code={res.exit_code}\n{res.output[-4000:]}"
+
+    run_tests.__doc__ = (
+            "Runs tests. `target`: optional file or directory path (relative to the repo root) "
+            "inside a runner's scope; omit to run the runner's full scope. "
+            "`test`: optional name of a single test inside the `target` file, where the runner "
+            "supports it (e.g. 'test_foo') "
+            "`runner`: optional runner name; chosen from the target path if omitted.\n"
+            "Available runners:\n" + sb.runners.describe()
+    )
+    run_tests_tool = tool(_safe(run_tests))
 
     @tool
     def submit(summary: str) -> str:
         """Submits the fix and concludes the episode. `summary`: a brief description of the change."""
         return "Submitted."
 
-    return [read_file, list_dir, grep, edit_file, run_tests, submit]
+    return [read_file, list_dir, search_files, edit_file, run_tests_tool, submit]

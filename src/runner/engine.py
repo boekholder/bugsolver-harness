@@ -73,10 +73,13 @@ class Engine:
                 _flush_langfuse_safely(self.langfuse_handler)
 
                 # extract agent patch
-                patch = sb.get_patch()
+                patch = ws.get_agent_patch()
+
+                # apply eval tests
+                ws.apply_eval_tests()
 
                 # run evals
-                resolved, eval_out = sb.evaluate()
+                resolved, eval_out = sb.run_evaluation()
                 ws.failed = not resolved
 
             record |= {"status": result.status, "resolved": resolved, "steps": result.steps,

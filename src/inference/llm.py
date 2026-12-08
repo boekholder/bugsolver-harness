@@ -119,9 +119,6 @@ def load_profile(name: str | None = None) -> ResolvedProfile:
         extra_body=pc.extra_body,
     )
 
-# TODO: return init_chat_model(**params) -> BaseChatModel
-# TODO: filter None params and add provider specific param handling
-# TODO: add model_provider in profile config -> provider langchain-package needs to be installed!
 def get_llm(profile: str | ResolvedProfile | None = None, **overrides) -> ChatOpenAI:
     """LangChain chat model. Accepts a profile name or an already resolved profile."""
     p = profile if isinstance(profile, ResolvedProfile) else load_profile(profile)

@@ -194,6 +194,7 @@ class ReActAgent:
             update = {"messages": [ai], "model_calls": 1,
                       "input_tokens": usage.get("input_tokens", 0),
                       "output_tokens": usage.get("output_tokens", 0)}
+            print(state["messages"][-1].id)
             if not ai.tool_calls:
                 update |= {"status": "no_tool_call", "summary": ai.text() if callable(getattr(ai, "text", None)) else str(ai.content)}
             return update
@@ -209,15 +210,18 @@ class ReActAgent:
 
             for call in last_msg.tool_calls:
                 if call["name"] == "submit":
-                    #TODO: invoke toolmap submit tool and append to trace
-                    status, summary = "submitted", call["args"].get("summary", "")
+                    status = "submitted"
+                    summary = call["args"].get("summary", "")
+                    obs = str(tool_map[call["name"]].invoke(call["args"], config))
+                    n_calls += 1
+                    trace.append({"step": step, "tool": call["name"], "args": call["args"], "obs": obs})
+                    msgs.append(ToolMessage(content=obs, tool_call_id=call["id"]))
                     break
                 try:
                     obs = str(tool_map[call["name"]].invoke(call["args"], config))
                 except KeyError:
                     obs = f"Unknown tool: {call['name']}"
-                #TODO: maybe redundant -> tool factory error handling
-                except Exception as e:                      # e.g. argument validation
+                except Exception as e:
                     obs = f"Error: {type(e).__name__}: {e}"
                 obs = _truncate(obs, max_chars)
                 n_calls += 1
@@ -253,8 +257,7 @@ class ReActAgent:
             "model_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0,
             "trace": [], "started_at": time.time(), "status": "running", "summary": "",
         }
-        #cfg = dict(config or {})
-        #cfg.setdefault("recursion_limit", 2 * budget.max_steps + 10)   # safety net only
+
         cfg: RunnableConfig = {
             **(config or {}),
             "recursion_limit": (config or {}).get("recursion_limit", 2 * budget.max_steps + 10),

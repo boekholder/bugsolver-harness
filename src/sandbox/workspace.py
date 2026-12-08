@@ -72,11 +72,20 @@ class Workspace:
             with tarfile.open(tar_path, "r:") as tar:
                 tar.extractall(self.path, filter="data")
 
+    # make git commands (e.g. add, grep, ls-files) ignore custom patterns
+    def _write_excludes(self) -> None:
+        patterns = getattr(self.repo, "ignore_patterns",[]) # gitignore syntax: "__pycache__/", "*.pyc", ".pytest_cache/"
+        if patterns:
+            exclude = self.path / ".git" / "info" / "exclude"
+            exclude.parent.mkdir(parents=True, exist_ok=True)
+            exclude.write_text("\n".join(patterns) + "\n", encoding="utf-8")
+
     def _init_repo(self) -> None:
         git("init", "--quiet", cwd=self.path)
         git("config", "core.autocrlf", "false", cwd=self.path)
         git("config", "user.name", "harness", cwd=self.path)
         git("config", "user.email", "harness@localhost", cwd=self.path)
+        self._write_excludes()
         git("add", "-A", cwd=self.path)
         git("commit", "--quiet", "-m", "base", cwd=self.path)
 
@@ -85,3 +94,13 @@ class Workspace:
         git("add", "-A", cwd=self.path)
         git("commit", "--quiet", "--allow-empty", "-m", "setup state", cwd=self.path)
         git("tag", AGENT_REF, cwd=self.path)
+
+    def get_agent_patch(self) -> str:
+        git("add", "-A", cwd=self.path)
+        return git("diff", "--cached", AGENT_REF, cwd=self.path)
+
+    def apply_eval_tests(self) -> None:
+        for p in self.repo.test_paths:
+            git("checkout", AGENT_REF, "--", p, cwd=self.path)
+            git("clean", "-fdq", "--", p, cwd=self.path)
+        git("apply", str(self.task.patches.test_patch), cwd=self.path)
