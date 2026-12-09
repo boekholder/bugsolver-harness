@@ -23,13 +23,18 @@ class Workspace:
     """
     Isolated per-task working copy. No history: only the setup state exists, so there is
     nothing to leak (no future commits, no gold fix).
-    Layout: <root>/<repo.id>/   with commits `base` -> `setup` (tag AGENT_REF)
+    Layout:
+        <root>/<repo.id>/   work tree, bind-mounted into the container
+        <root>/.gitdir/     git dir, host only: commits `base` -> `setup` (tag AGENT_REF)
+    The git dir sits outside the mount so container code cannot tamper with refs, config or
+    hooks that the host-side git commands (file tools, patch extraction, eval) rely on.
     """
 
     def __init__(self, repo: RepoConfig, task: BenchmarkTask, root: Path,
                  source: Path, keep: KeepPolicy = "on_failure"):
         self.repo, self.task, self.root = repo, task, root.resolve()
         self.path = self.root / repo.id
+        self.git_dir = self.root / ".gitdir"
         self.source = source
         self.keep: KeepPolicy = keep
         self.failed = False          # engine sets this to True if the task was not resolved
@@ -58,6 +63,9 @@ class Workspace:
         elif self.root.exists():
             _rmtree(self.root)
 
+    def _git(self, *args: str) -> str:
+        return git(*args, cwd=self.path, git_dir=self.git_dir)
+
     # ---------- Setup steps ----------
     def _export_base_commit(self) -> None:
         """git archive: snapshot of the commit without history. """
@@ -76,31 +84,33 @@ class Workspace:
     def _write_excludes(self) -> None:
         patterns = getattr(self.repo, "ignore_patterns",[]) # gitignore syntax: "__pycache__/", "*.pyc", ".pytest_cache/"
         if patterns:
-            exclude = self.path / ".git" / "info" / "exclude"
+            exclude = self.git_dir / "info" / "exclude"
             exclude.parent.mkdir(parents=True, exist_ok=True)
             exclude.write_text("\n".join(patterns) + "\n", encoding="utf-8")
 
     def _init_repo(self) -> None:
-        git("init", "--quiet", cwd=self.path)
-        git("config", "core.autocrlf", "false", cwd=self.path)
-        git("config", "user.name", "harness", cwd=self.path)
-        git("config", "user.email", "harness@localhost", cwd=self.path)
+        self._git("init", "--quiet")
+        self._git("config", "core.autocrlf", "false")
+        self._git("config", "user.name", "harness")
+        self._git("config", "user.email", "harness@localhost")
         self._write_excludes()
-        git("add", "-A", cwd=self.path)
-        git("commit", "--quiet", "-m", "base", cwd=self.path)
+        self._git("add", "-A")
+        self._git("commit", "--quiet", "-m", "base")
 
     def _apply_setup_patch(self) -> None:
-        git("apply", str(self.task.patches.setup_patch), cwd=self.path)
-        git("add", "-A", cwd=self.path)
-        git("commit", "--quiet", "--allow-empty", "-m", "setup state", cwd=self.path)
-        git("tag", AGENT_REF, cwd=self.path)
+        self._git("apply", str(self.task.patches.setup_patch))
+        self._git("add", "-A")
+        self._git("commit", "--quiet", "--allow-empty", "-m", "setup state")
+        self._git("tag", AGENT_REF)
 
     def get_agent_patch(self) -> str:
-        git("add", "-A", cwd=self.path)
-        return git("diff", "--cached", AGENT_REF, cwd=self.path)
+        self._git("add", "-A")
+        return self._git("diff", "--cached", AGENT_REF)
 
     def apply_eval_tests(self) -> None:
         for p in self.repo.test_paths:
-            git("checkout", AGENT_REF, "--", p, cwd=self.path)
-            git("clean", "-fdq", "--", p, cwd=self.path)
-        git("apply", str(self.task.patches.test_patch), cwd=self.path)
+            # restore (unlike `checkout <ref> -- p`) also drops files the agent added and that
+            # get_agent_patch() staged; clean then removes the remaining untracked ones
+            self._git("restore", f"--source={AGENT_REF}", "--staged", "--worktree", "--", p)
+            self._git("clean", "-fdq", "--", p)
+        self._git("apply", str(self.task.patches.test_patch))

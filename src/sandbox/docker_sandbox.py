@@ -25,15 +25,20 @@ class Sandbox:
     """Container lifecycle + command execution.
     File access lives in `self.files`, runner logic in `self.runners`."""
 
-    def __init__(self, manager: DockerManager, repo: RepoConfig, task: BenchmarkTask, host_dir: Path):
+    def __init__(self, manager: DockerManager, repo: RepoConfig, task: BenchmarkTask,
+                 host_dir: Path, git_dir: Path):
+        """`host_dir` is bind-mounted; `git_dir` must lie outside it (see Workspace)."""
         self.mgr, self.repo, self.task = manager, repo, task
         self.host_dir = host_dir.resolve()
+        self.git_dir = git_dir.resolve()
+        if self.git_dir.is_relative_to(self.host_dir):
+            raise SandboxError(f"git dir {self.git_dir} must not lie inside the mount {self.host_dir}")
         self.container_dir = f"/workspace/{repo.id}"
         self.container = None
 
         self.policy = PathPolicy(self.host_dir, repo.editable_paths, repo.readonly_paths,
                                  container_dir=self.container_dir)
-        self.files = RepoFiles(self.policy, repo)
+        self.files = RepoFiles(self.policy, repo, git_dir=self.git_dir)
         self.runners = RunnerCatalog(repo, task)
 
     # ---------- Lifecycle ----------

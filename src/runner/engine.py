@@ -26,7 +26,7 @@ def _flush_langfuse_safely(handler) -> None:
         client = getattr(handler, "client", None) or get_client()
         client.flush()
     except Exception as flush_err:
-        print("Langfuse flush failed: %s", flush_err)
+        print(f"Langfuse flush failed: {flush_err}")
 
 class Engine:
 
@@ -64,7 +64,7 @@ class Engine:
             # Workspace -> create repo workspace, init git repo, apply base commit, inject task setup
             # Sandbox -> create docker image, bind mount workspace,start docker container, exec file operations
             with Workspace(repo, task, self.run_root / task.id, source, keep=self.keep) as ws, \
-                    Sandbox(self.docker, repo, task, ws.path) as sb:
+                    Sandbox(self.docker, repo, task, ws.path, ws.git_dir) as sb:
 
                 # agent execution
                 result = agent.run(task.problem, build_tools(sb), task.budget, config=lf_config)

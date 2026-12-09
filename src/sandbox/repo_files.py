@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from sandbox.errors import SandboxError
 from sandbox.git_util import GitError, grep, visible_files
 from sandbox.paths import PathPolicy
@@ -8,10 +10,11 @@ from sandbox.paths import PathPolicy
 class RepoFiles:
     """Host-side file operations for the agent (read, list, search, write)."""
 
-    def __init__(self, policy: PathPolicy, repo):
+    def __init__(self, policy: PathPolicy, repo, git_dir: Path | None = None):
         self.policy = policy
         self.repo = repo
         self.root = policy.host_dir
+        self.git_dir = git_dir
 
     # ---------- read / write ----------
     def read_file(self, path: str) -> str:
@@ -68,7 +71,7 @@ class RepoFiles:
         specs = [] if rel == "." else [f":(top,literal){rel}"]
 
         entries: dict[str, bool] = {}                       # name -> is_dir
-        for f in visible_files(self.root, *specs):
+        for f in visible_files(self.root, *specs, git_dir=self.git_dir):
             tail = f[len(prefix):]
             name, sep, _ = tail.partition("/")
             if self.policy.listable(prefix + name):
@@ -94,12 +97,13 @@ class RepoFiles:
             if base.is_dir() and glob:
                 specs.append(f":(glob){'' if rel == '.' else rel + '/'}**/{glob}")
             else:
-                specs.append(":(top)." if rel == "." else f":(top,literal){rel}")
+                specs.append(":(top)" if rel == "." else f":(top,literal){rel}")   # ':(top).' matches nothing
         if not specs:
             return "No results."
 
         try:
-            hits = grep(pattern, specs, self.root, ignore_case=not case_sensitive)
+            hits = grep(pattern, specs, self.root, ignore_case=not case_sensitive,
+                        git_dir=self.git_dir)
         except GitError as e:
             raise SandboxError(f"Search failed: {e}")
         if not hits:
