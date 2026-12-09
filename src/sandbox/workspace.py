@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os, shutil, stat, subprocess, tarfile, tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -19,6 +20,26 @@ def _rmtree(path: Path) -> None:
     shutil.rmtree(path, onexc=_force_remove)   # Python >= 3.12
 
 
+def _spec(path: str, exclude: bool = False) -> str:
+    """Repo-relative literal pathspec (no globbing, independent of cwd)."""
+    return f":({'exclude,' if exclude else ''}top,literal){path.strip('/')}"
+
+
+@dataclass
+class AgentPatches:
+    """The agent's changes against the setup state, split by repo area (binary-safe diffs).
+    source: source_paths (minus test_paths), what gets evaluated
+    test:   test_paths, the agent's own tests, for analysis only
+    other:  everything else; should be empty, since the tools only write editable paths, so
+            content here was written by code run in the container (e.g. a root conftest.py)"""
+    source: str
+    test: str
+    other: str
+
+    def as_record(self) -> dict[str, str]:
+        return {"source_patch": self.source, "test_patch": self.test, "other_patch": self.other}
+
+
 class Workspace:
     """
     Isolated per-task working copy. No history: only the setup state exists, so there is
@@ -26,8 +47,13 @@ class Workspace:
     Layout:
         <root>/<repo.id>/   work tree, bind-mounted into the container
         <root>/.gitdir/     git dir, host only: commits `base` -> `setup` (tag AGENT_REF)
+        <root>/patches/     patches applied by the harness (host only)
     The git dir sits outside the mount so container code cannot tamper with refs, config or
     hooks that the host-side git commands (file tools, patch extraction, eval) rely on.
+
+    The engine uses two per task: one the agent works in (-> get_agent_patches), and a fresh
+    one for evaluation (setup state + agent source patch + task test patch), so nothing else
+    the agent or its test runs left behind can influence the result.
     """
 
     def __init__(self, repo: RepoConfig, task: BenchmarkTask, root: Path,
@@ -103,14 +129,33 @@ class Workspace:
         self._git("commit", "--quiet", "--allow-empty", "-m", "setup state")
         self._git("tag", AGENT_REF)
 
-    def get_agent_patch(self) -> str:
+    # ---------- Agent workspace ----------
+    def get_agent_patches(self) -> AgentPatches:
         self._git("add", "-A")
-        return self._git("diff", "--cached", AGENT_REF)
+        tests = list(self.repo.test_paths)
+        not_tests = [_spec(t, exclude=True) for t in tests]
+        # no source_paths configured: everything outside the tests counts as source
+        sources = [_spec(s) for s in self.repo.source_paths] or [":(top)"]   # not ':(top).'
 
-    def apply_eval_tests(self) -> None:
-        for p in self.repo.test_paths:
-            # restore (unlike `checkout <ref> -- p`) also drops files the agent added and that
-            # get_agent_patch() staged; clean then removes the remaining untracked ones
-            self._git("restore", f"--source={AGENT_REF}", "--staged", "--worktree", "--", p)
-            self._git("clean", "-fdq", "--", p)
+        def diff(*specs: str) -> str:
+            return self._git("diff", "--cached", "--binary", AGENT_REF, "--", *specs)
+
+        return AgentPatches(
+            source=diff(*sources, *not_tests),
+            test=diff(*[_spec(t) for t in tests]) if tests else "",
+            other=diff(":(top)", *[_spec(s, exclude=True) for s in self.repo.source_paths],
+                       *not_tests) if self.repo.source_paths else "",
+        )
+
+    # ---------- Eval workspace ----------
+    def apply_patch(self, patch: str, name: str) -> None:
+        """Applies a patch given as text; it is kept in <root>/patches/ for inspection."""
+        if not patch.strip():
+            return                                          # git apply rejects empty input
+        f = self.root / "patches" / f"{name}.patch"
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(patch, encoding="utf-8", newline="")
+        self._git("apply", "--binary", str(f))
+
+    def apply_task_tests(self) -> None:
         self._git("apply", str(self.task.patches.test_patch))

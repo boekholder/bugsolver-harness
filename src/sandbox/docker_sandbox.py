@@ -49,6 +49,7 @@ class Sandbox:
             self.repo.docker.image,
             command="sleep infinity",
             detach=True,
+            init=True,                      # PID 1 = tini: reaps orphans left behind by test runs
             volumes={str(self.host_dir): {"bind": self.container_dir, "mode": "rw"}},
             user=user,
             working_dir=self.container_dir,

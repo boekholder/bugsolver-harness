@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, time
+import contextlib, json, time
 import uuid
 from pathlib import Path
 from typing import Callable
@@ -56,38 +56,45 @@ class Engine:
                          "langfuse_tags": [repo.id, agent.describe()["agent"], *task.metadata.tags],
                          "task_id": task.id},
         }
+        task_dir = self.run_root / task.id      # holds agent/ and eval/ workspaces
         t0 = time.time()
         try:
             # Resolve repository source (local/web) and ensure base commit exists
             source = self.sources.resolve(repo, task.metadata.base_commit)
 
             # Workspace -> create repo workspace, init git repo, apply base commit, inject task setup
-            # Sandbox -> create docker image, bind mount workspace,start docker container, exec file operations
-            with Workspace(repo, task, self.run_root / task.id, source, keep=self.keep) as ws, \
-                    Sandbox(self.docker, repo, task, ws.path, ws.git_dir) as sb:
-
-                # agent execution
-                result = agent.run(task.problem, build_tools(sb), task.budget, config=lf_config)
+            # Sandbox -> create docker image, bind mount workspace, start docker container, run tests
+            with Workspace(repo, task, task_dir / "agent", source, keep=self.keep) as ws:
+                with Sandbox(self.docker, repo, task, ws.path, ws.git_dir) as sb:
+                    # agent execution
+                    result = agent.run(task.problem, build_tools(sb), task.budget, config=lf_config)
+                # agent container is gone here: no leftover processes can touch the workspace
 
                 # commit task trace to langfuse client
                 _flush_langfuse_safely(self.langfuse_handler)
 
-                # extract agent patch
-                patch = ws.get_agent_patch()
+                # extract agent patches (source / test / other)
+                patches = ws.get_agent_patches()
 
-                # apply eval tests
-                ws.apply_eval_tests()
-
-                # run evals
-                resolved, eval_out = sb.run_evaluation()
+                # evaluation in a fresh workspace + container:
+                # setup state + agent source patch + task test patch -> F2P + P2P
+                with Workspace(repo, task, task_dir / "eval", source, keep=self.keep) as ews:
+                    ews.apply_patch(patches.source, "agent_source")
+                    ews.apply_task_tests()
+                    with Sandbox(self.docker, repo, task, ews.path, ews.git_dir) as esb:
+                        resolved, eval_out = esb.run_evaluation()
+                    ews.failed = not resolved
                 ws.failed = not resolved
 
             record |= {"status": result.status, "resolved": resolved, "steps": result.steps,
                        "tool_calls": result.tool_calls, "input_tokens": result.input_tokens,
-                       "output_tokens": result.output_tokens, "patch": patch,
+                       "output_tokens": result.output_tokens, **patches.as_record(),
                        "eval_output": eval_out, "trace": result.trace}
         except Exception as e:
             record |= {"status": "error", "resolved": False, "error": f"{type(e).__name__}: {e}"}
+        finally:
+            with contextlib.suppress(OSError):
+                task_dir.rmdir()            # only succeeds if no workspace was kept
 
         record["duration_s"] = round(time.time() - t0)
         return record
