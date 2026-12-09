@@ -55,6 +55,14 @@ def build_tools(sb: Sandbox) -> list[BaseTool]:
         sb.files.write_file(path, content.replace(old, new))
         return "OK"
 
+    @tool
+    @_safe
+    def insert_lines(path: str, after_line: int, text: str) -> str:
+        """Inserts `text` after line `after_line` without changing existing lines.
+        `after_line` is 1-based as shown by read_file; use 0 to insert at the start of the file.
+        Include the correct indentation in `text`. Returns the edited region with line numbers."""
+        return sb.files.insert_lines(path, after_line, text)
+
     def run_tests(target: str = "", test: str | None = None, runner: str | None = None) -> str:
         res = sb.run_tests(target=target, test=test, runner_name=runner)
         return f"exit_code={res.exit_code}\n{res.output[-4000:]}"
@@ -74,4 +82,4 @@ def build_tools(sb: Sandbox) -> list[BaseTool]:
         """Submits the fix and concludes the episode. `summary`: a brief description of the change."""
         return "Submitted."
 
-    return [read_file, list_dir, search_files, edit_file, run_tests_tool, submit]
+    return [read_file, list_dir, search_files, edit_file, insert_lines, run_tests_tool, submit]

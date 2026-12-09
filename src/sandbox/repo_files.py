@@ -61,6 +61,28 @@ class RepoFiles:
         with open(p, "w", encoding="utf-8", newline="") as f:
             f.write(content)
 
+    def insert_lines(self, path: str, after_line: int, text: str, context: int = 2) -> str:
+        """Inserts `text` after line `after_line` (1-based; 0 = start of file).
+        Keeps the file's newline style. Returns a numbered view around the inserted block."""
+        if not text:
+            raise SandboxError("text must not be empty")
+        content = self.read_file(path)
+        lines = content.splitlines(keepends=True)
+        total = len(lines)
+        if after_line < 0 or after_line > total:
+            raise SandboxError(f"after_line={after_line} out of range (0-{total}; file has {total} lines)")
+
+        nl = "\r\n" if "\r\n" in content else "\n"
+        new_lines = [ln + nl for ln in text.splitlines()]
+        if after_line == total and total and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += nl                                 # last line had no trailing newline
+        lines[after_line:after_line] = new_lines
+        self.write_file(path, "".join(lines))
+
+        first = after_line + 1
+        last = after_line + len(new_lines)
+        return self.read_lines(path, max(1, first - context), last + context)
+
     # ---------- list ----------
     def list_dir(self, path: str = ".") -> str:
         p = self.policy.read(path)
