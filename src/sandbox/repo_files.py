@@ -26,7 +26,7 @@ class RepoFiles:
             return f.read()
 
     def read_lines(self, path: str, start: int = 1, end: int | None = None,
-                   max_chars: int = 20_000) -> str:
+                   max_chars: int = 10_000) -> str:
         """Numbered view for the agent. 1-based, `end` inclusive."""
         lines = self.read_file(path).splitlines()
         total = len(lines)
