@@ -8,17 +8,9 @@ from repository.repo_config import RepoConfig
 from sandbox.git_util import git, AGENT_REF
 from tasks.task import BenchmarkTask
 
+from sandbox.workspace_util import rmtree
+
 KeepPolicy = Literal["never", "on_failure", "always"]
-
-
-def _force_remove(func, path, _exc):
-    """Windows: .git objects are read-only, so chmod and retry."""
-    os.chmod(path, stat.S_IWRITE)
-    func(path)
-
-def _rmtree(path: Path) -> None:
-    shutil.rmtree(path, onexc=_force_remove)   # Python >= 3.12
-
 
 def _spec(path: str, exclude: bool = False) -> str:
     """Repo-relative literal pathspec (no globbing, independent of cwd)."""
@@ -68,7 +60,7 @@ class Workspace:
     # ---------- Lifecycle ----------
     def __enter__(self) -> "Workspace":
         if self.root.exists():       # leftover from a crashed run
-            _rmtree(self.root)
+            rmtree(self.root)
         self.path.mkdir(parents=True)
         try:
             self._export_base_commit()
@@ -87,7 +79,7 @@ class Workspace:
         if keep:
             print(f"[workspace kept] {self.path}")
         elif self.root.exists():
-            _rmtree(self.root)
+            rmtree(self.root)
 
     def _git(self, *args: str) -> str:
         return git(*args, cwd=self.path, git_dir=self.git_dir)

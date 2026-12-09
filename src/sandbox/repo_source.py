@@ -4,7 +4,7 @@ from pathlib import Path
 
 from repository.repo_config import RepoConfig
 from sandbox.git_util import git
-from sandbox.workspace import _rmtree
+from sandbox.workspace_util import rmtree
 
 # https://..., ssh://..., git@host:org/repo.git  (a Windows path "C:\..." does not match)
 _REMOTE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[\w.-]+@[\w.-]+:)", re.I)
@@ -50,7 +50,7 @@ class RepoSource:
             else:
                 tmp = mirror.with_suffix(".git.tmp")
                 if tmp.exists():                 # interrupted earlier clone
-                    _rmtree(tmp)
+                    rmtree(tmp)
                 git("clone", "--mirror", repo.url, str(tmp), cwd=self.cache_dir)
                 tmp.rename(mirror)               # only visible once complete
             self._synced.add(repo.id)
