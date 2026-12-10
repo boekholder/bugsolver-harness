@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+import fnmatch
+import io
 import os
+import posixpath
+import re
+import tarfile
+import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+
+import docker.errors
 
 from repository.repo_config import RepoConfig
 from sandbox.repo_files import RepoFiles
@@ -11,6 +19,7 @@ from sandbox.docker_manager import DockerManager
 from sandbox.errors import SandboxError
 from sandbox.paths import PathPolicy
 from sandbox.repo_runners import RunnerCatalog
+from sandbox.test_report import MAX_REPORT_BYTES, TestReport, parse_junit
 
 __all__ = ["Sandbox", "SandboxError", "ExecResult", "DockerManager"]   # re-exports
 
@@ -19,6 +28,11 @@ __all__ = ["Sandbox", "SandboxError", "ExecResult", "DockerManager"]   # re-expo
 class ExecResult:
     exit_code: int
     output: str
+    report: TestReport | None = None    # None: runner has no report config
+
+
+REPORT_DIR = "/tmp"                     # inside the container, outside the bind mount
+_GLOB_CHARS = re.compile(r"[*?\[]")
 
 
 class Sandbox:
@@ -65,11 +79,12 @@ class Sandbox:
             self.container.remove(force=True)
 
     # ---------- Execution (container) ----------
-    def exec(self, argv: list[str], cwd: str, timeout: int) -> ExecResult:
+    def exec(self, argv: list[str], cwd: str, timeout: int,
+             env: dict[str, str] | None = None) -> ExecResult:
         """Runs argv directly (no shell). `cwd` is relative to /workspace."""
         workdir = str(PurePosixPath("/workspace") / cwd)
         code, out = self.container.exec_run(
-            ["timeout", "-k", "5", str(timeout), *argv], workdir=workdir)
+            ["timeout", "-k", "5", str(timeout), *argv], workdir=workdir, environment=env or None)
         text = out.decode("utf-8", errors="replace")
         if code in (124, 137):                          # 137: had to be SIGKILLed after grace period
             text += f"\n[Timeout after {timeout}s]"
@@ -86,14 +101,65 @@ class Sandbox:
             raise SandboxError(f"Not found: {target}")
 
         runner = self.runners.pick(runner_name, rel)
-        argv = self.runners.build_argv(runner, rel, test)
-        return self.exec(argv, runner.cwd, runner.timeout_s)
+        return self._run_runner(runner, lambda rf: self.runners.build_argv(runner, rel, test, rf))
 
     # ---------- Evaluation ----------
-    def run_evaluation(self) -> tuple[bool, str]:
+    def run_evaluation(self) -> ExecResult:
         # F2P + P2P in one run
         ev = self.task.evaluation
         runner = self.runners.get(ev.test_runner)
-        argv = self.runners.build_ids_argv(runner, [*ev.fail_to_pass_tests, *ev.pass_to_pass_tests])
-        res = self.exec(argv, runner.cwd, runner.timeout_s)
-        return res.exit_code == 0, res.output[-4000:]
+        ids = [*ev.fail_to_pass_tests, *ev.pass_to_pass_tests]
+        return self._run_runner(runner, lambda rf: self.runners.build_ids_argv(runner, ids, rf))
+
+    # ---------- Test reports (container) ----------
+    def _run_runner(self, runner, build) -> ExecResult:
+        """Runs a test runner; with a report config, collects and parses its JUnit report."""
+        if runner.report is None:
+            return self.exec(build(None), runner.cwd, runner.timeout_s)
+
+        report_file = f"{REPORT_DIR}/junit-{uuid.uuid4().hex}.xml"
+        pattern = self.runners.report_pattern(runner, report_file)
+        if not runner.report.managed:            # fixed output dir: drop reports of earlier runs
+            stale = list(self.read_container_files(pattern))
+            if stale:
+                self.exec(["rm", "-f", "--", *stale], runner.cwd, 30)
+        env = self.runners.report_env(runner, report_file)
+        res = self.exec(build(report_file), runner.cwd, runner.timeout_s, env=env)
+        res.report = parse_junit(self.read_container_files(pattern).values())
+        if runner.report.managed:
+            self.exec(["rm", "-f", "--", report_file], runner.cwd, 30)
+        return res
+
+    def read_container_files(self, pattern: str) -> dict[str, bytes]:
+        """Regular files matching an absolute container glob, read via the Docker API
+        (never through the host file system). Missing paths yield an empty dict."""
+        parts = PurePosixPath(pattern).parts
+        for i, part in enumerate(parts):                 # base = longest glob-free prefix
+            if _GLOB_CHARS.search(part):
+                base = str(PurePosixPath(*parts[:i]))
+                break
+        else:
+            base = pattern
+        if base.rstrip("/") == "":
+            raise SandboxError(f"Report path '{pattern}' needs a fixed directory prefix")
+        try:
+            stream, _ = self.container.get_archive(base)
+        except docker.errors.NotFound:
+            return {}
+        buf = io.BytesIO()
+        for chunk in stream:
+            buf.write(chunk)
+            if buf.tell() > 4 * MAX_REPORT_BYTES:
+                break
+        buf.seek(0)
+        files: dict[str, bytes] = {}
+        parent = posixpath.dirname(base.rstrip("/"))
+        try:
+            with tarfile.open(fileobj=buf) as tar:
+                for m in tar:
+                    full = posixpath.join(parent, m.name)
+                    if m.isfile() and m.size <= MAX_REPORT_BYTES and fnmatch.fnmatchcase(full, pattern):
+                        files[full] = tar.extractfile(m).read()
+        except tarfile.TarError:
+            pass                                          # truncated archive: keep what was read
+        return files

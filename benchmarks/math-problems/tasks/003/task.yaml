@@ -1,0 +1,117 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: mp-path
+repo_id: math-problems
+metadata:
+  lang: python
+  lang_version: '3.12'
+  build_tool: ''
+  build_tool_version: ''
+  framework: ''
+  base_commit: 5fd71d56094b92c0ef796f783bebd5b4dce51fe1
+  title: Wrong turn angles in path analysis
+  category: business_logic
+  tags:
+    - math_utils
+    - calculation
+    - logic
+    - component_interaction
+  difficulty_dimensions:
+    dependency_complexity: medium
+    diagnosis_complexity: medium
+    repair_complexity: low
+    locality: low
+    test_complexity: high
+    overall_complexity: medium
+problem:
+  error_desc:
+    "The path analysis helper that summarizes how sharply a 2D path changes direction reports
+    wrong turn angles. Whenever a path turns more than 90 degrees, or doubles back on itself,
+    the reported angle is exactly 90 degrees. Because of this, the average, the median and the
+    spread of the turn angles are wrong as well. Straight sections, gentle turns, right-angle
+    turns and the reported path length are correct."
+  reproduction_steps:
+    - "Analyze a path that goes from (0, 0) to (3, 0) and then back to (1, 0), i.e. it reverses direction at the middle point."
+    - "Observe that the turn angle reported at the middle point is 90 degrees."
+    - "Analyze a path from (0, 0) to (1, 0) to (0, 1), i.e. a sharp turn of 135 degrees."
+    - "Observe that the reported turn angle is again 90 degrees."
+  actual_behavior:
+    "Reported turn angles never exceed 90 degrees. Every turn sharper than a right angle,
+    including a complete reversal, comes back as 90 degrees. The summary statistics over the
+    turn angles are therefore wrong for any path that contains such a turn."
+  expected_behavior:
+    "Turn angles cover the full range from 0 to 180 degrees: a complete reversal is reported as
+    180 degrees and a 135 degree turn as 135 degrees. The summary statistics reflect the true
+    angles. Input validation, the path length and the results for turns of 90 degrees or less
+    stay as they are. Paths whose points are almost exactly in a straight line must still be
+    handled without errors caused by floating-point rounding."
+  constraints:
+    - "The public interface and the result format of the path analysis helper must stay unchanged."
+    - "The behavior of the other math utilities must not change."
+  evidence: []
+  hints: []
+ground_truth:
+  description: "In turn_angle_summary, the cosine of the angle between consecutive segments is clamped to
+    [0.0, 1.0] instead of [-1.0, 1.0] before acos is applied. Every negative cosine (turn > 90°)
+    is therefore raised to 0, and acos(0) gives 90°. The fix restores the lower bound to -1.0."
+  root_cause:
+    type: incorrect_boundary_value
+    description: "The wrong lower bound in the clamp call (0.0 instead of -1.0) cuts off the negative half
+      of the valid cosine range, so all obtuse and reversed turns collapse to 90 degrees."
+  locations:
+  - file: src/math_utils/path_analysis.py
+    symbol: turn_angle_summary
+    from_line: 43
+    to_line: 43
+  related_components:
+  - src/math_utils/path_analysis.py
+  expected_files:
+  - src/math_utils/path_analysis.py
+  - tests/test_path_analysis.py
+  expected_symbols:
+  - turn_angle_summary
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+budget:
+  max_steps: 30
+  max_tokens: 200000
+  timeout_s: 600
+  max_model_calls: 50
+  max_tool_calls: 100
+  max_content_tokens: 16384
+  max_retries: 3
+evaluation:
+  fail_to_pass_tests:
+    - tests/test_path_analysis.py::test_turn_angle_summary_full_reversal_is_180_degrees
+    - tests/test_path_analysis.py::test_turn_angle_summary_obtuse_turns
+    - tests/test_path_analysis.py::test_turn_angle_summary_reversal_with_float_rounding
+    - tests/test_path_analysis.py::test_turn_angle_summary_statistics_with_obtuse_turns
+    - tests/test_path_analysis.py::test_turn_angle_summary_back_and_forth_path
+  pass_to_pass_tests:
+    - tests/test_path_analysis.py::test_turn_angle_summary_is_translation_and_scale_invariant
+    - tests/test_path_analysis.py::test_turn_angle_summary_reversed_path_has_reversed_angles
+    - tests/test_path_analysis.py::test_turn_angle_summary_does_not_mutate_input
+    - tests/test_path_analysis.py::test_turn_angle_summary_requires_at_least_three_points
+    - tests/test_path_analysis.py::test_turn_angle_summary_rejects_zero_length_segment
+    - tests/test_path_analysis.py::test_turn_angle_summary_straight_path_has_zero_angles
+    - tests/test_path_analysis.py::test_turn_angle_summary_right_angle_turn
+    - tests/test_path_analysis.py::test_turn_angle_summary_acute_turns
+    - tests/test_path_analysis.py::test_turn_angle_summary_left_and_right_turns_are_unsigned
+    - tests/test_path_analysis.py::test_turn_angle_summary_collinear_float_points_do_not_raise
+    - tests/test_path_analysis.py::test_turn_angle_summary_total_length
+    - tests/test_path_analysis.py::test_turn_angle_summary_single_turn_has_zero_std_dev
+    - tests/test_path_analysis.py::test_turn_angle_summary_sample_and_population_std_dev
+  test_runner: unit-all
+constraints:
+  edit_scope:
+  - src/math_utils/path_analysis.py
+  - tests/test_path_analysis.py
+  requirements:
+  - preserve_public_api
+  - modify_only
+  - no_new_dependencies
+  - no_new_files
+  - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 3

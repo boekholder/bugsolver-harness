@@ -228,11 +228,11 @@ class TestRunTests:
         call(tools, "run_tests", runner="all")
         assert sandbox.exec.calls[-1][0] == ["run-all"]
 
-    def test_output_is_tail_truncated(self, tools, sandbox):
+    def test_output_without_report_keeps_head_and_tail(self, tools, sandbox):
         sandbox.exec.result = ExecResult(1, "HEAD" + "x" * 5000 + "TAIL")
         out = call(tools, "run_tests")
-        assert out.startswith("exit_code=1\n") and out.endswith("TAIL") and "HEAD" not in out
-        assert len(out) == len("exit_code=1\n") + 4000
+        assert out.startswith("exit_code=1\nHEAD") and out.endswith("TAIL")
+        assert "chars omitted" in out and len(out) < 4200
 
     @pytest.mark.parametrize("args, msg", [
         ({"target": "-rf"}, "must not start with '-'"),

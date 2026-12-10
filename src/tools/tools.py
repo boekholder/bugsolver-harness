@@ -4,6 +4,7 @@ import functools
 from langchain_core.tools import tool, BaseTool
 
 from sandbox.docker_sandbox import SandboxError, Sandbox
+from sandbox.test_report import OutputLimits, render
 
 
 def _safe(fn):
@@ -19,7 +20,7 @@ def _safe(fn):
     return wrapper
 
 
-def build_tools(sb: Sandbox) -> list[BaseTool]:
+def build_tools(sb: Sandbox, test_limits: OutputLimits = OutputLimits()) -> list[BaseTool]:
 
     @tool
     @_safe
@@ -65,7 +66,7 @@ def build_tools(sb: Sandbox) -> list[BaseTool]:
 
     def run_tests(target: str = "", test: str | None = None, runner: str | None = None) -> str:
         res = sb.run_tests(target=target, test=test, runner_name=runner)
-        return f"exit_code={res.exit_code}\n{res.output[-4000:]}"
+        return render(res.exit_code, res.output, res.report, test_limits)
 
     run_tests.__doc__ = (
             "Runs tests. `target`: optional file or directory path (relative to the repo root) "

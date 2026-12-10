@@ -13,6 +13,32 @@ class DockerConfig:
     compose_file: str | None = None
 
 @dataclass(frozen=True)
+class ReportConfig:
+    """Machine-readable test report written by a runner (only JUnit XML for now).
+    `{report}` in `args`, `env` values, `path` and the runner `command` expands to a fresh,
+    harness-managed file outside the workspace. `path` may instead be a glob relative to the
+    runner cwd (or absolute) for tools with a fixed output dir, e.g. Maven Surefire."""
+    format: str = "junit"
+    args: tuple[str, ...] = ()
+    env: tuple[tuple[str, str], ...] = ()
+    path: str = "{report}"
+
+    @staticmethod
+    def from_dict(d: dict) -> "ReportConfig":
+        d = dict(d)
+        if d.get("format", "junit") != "junit":
+            raise ValueError(f"Unsupported report format: {d['format']!r}")
+        d["args"] = tuple(d.get("args") or ())
+        d["env"] = tuple((d.get("env") or {}).items())
+        return ReportConfig(**d)
+
+    @property
+    def managed(self) -> bool:
+        """True if the harness picks the file location (no stale reports possible)."""
+        return "{report}" in self.path
+
+
+@dataclass(frozen=True)
 class TestRunnerConfig:
     name: str
     description: str
@@ -22,6 +48,7 @@ class TestRunnerConfig:
     timeout_s: int
     cwd: str
     scope: str
+    report: ReportConfig | None = None
 
 @dataclass(frozen=True)
 class RepoConfig:
@@ -42,6 +69,13 @@ class RepoConfig:
     def default_runner(self) -> TestRunnerConfig:
         return self.test_runners[0]
 
+def _runner(t: dict) -> TestRunnerConfig:
+    t = dict(t)
+    if t.get("report"):
+        t["report"] = ReportConfig.from_dict(t["report"])
+    return TestRunnerConfig(**t)
+
+
 def load_repos(path: str | Path, selected_repos: Collection[str] | None = None) -> dict[str, RepoConfig]:
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     selected = set(selected_repos) if selected_repos else None
@@ -50,7 +84,7 @@ def load_repos(path: str | Path, selected_repos: Collection[str] | None = None) 
 
         r = dict(r)
         r["docker"] = DockerConfig(**r["docker"])
-        r["test_runners"] = tuple(TestRunnerConfig(**t) for t in r.get("test_runners", []))
+        r["test_runners"] = tuple(_runner(t) for t in r.get("test_runners", []))
         for k in ("source_paths", "test_paths", "editable_paths", "readonly_paths", "ignore_patterns"):
             r[k] = tuple(r.get(k) or ())
 

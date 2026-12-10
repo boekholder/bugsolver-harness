@@ -12,6 +12,7 @@ from repository.repo_config import RepoConfig
 from sandbox.docker_sandbox import DockerManager, Sandbox
 from sandbox.repo_source import RepoSource
 from sandbox.workspace import Workspace, KeepPolicy
+from sandbox.test_report import OutputLimits, render
 from tasks.task import BenchmarkTask
 from tools.tools import build_tools
 
@@ -27,6 +28,10 @@ def _flush_langfuse_safely(handler) -> None:
         client.flush()
     except Exception as flush_err:
         print(f"Langfuse flush failed: {flush_err}")
+
+# eval output is for the run record, not for a model context: show more
+_EVAL_LIMITS = OutputLimits(max_problems=20, max_detail_lines=30)
+
 
 class Engine:
 
@@ -82,14 +87,17 @@ class Engine:
                     ews.apply_patch(patches.source, "agent_source")
                     ews.apply_task_tests()
                     with Sandbox(self.docker, repo, task, ews.path, ews.git_dir) as esb:
-                        resolved, eval_out = esb.run_evaluation()
+                        ev = esb.run_evaluation()
+                    resolved = ev.exit_code == 0
+                    eval_out = render(ev.exit_code, ev.output, ev.report, _EVAL_LIMITS)
+                    eval_tests = {c.id: c.status for c in ev.report.cases} if ev.report else None
                     ews.failed = not resolved
                 ws.failed = not resolved
 
             record |= {"status": result.status, "resolved": resolved, "steps": result.steps,
                        "tool_calls": result.tool_calls, "input_tokens": result.input_tokens,
                        "output_tokens": result.output_tokens, **patches.as_record(),
-                       "eval_output": eval_out, "trace": result.trace}
+                       "eval_output": eval_out, "eval_tests": eval_tests, "trace": result.trace}
         except Exception as e:
             record |= {"status": "error", "resolved": False, "error": f"{type(e).__name__}: {e}"}
         finally:

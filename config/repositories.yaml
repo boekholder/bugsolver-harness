@@ -24,4 +24,9 @@ repositories:
         timeout_s: 120 # prevent infinite loops locks etc. in test code
         cwd: math-problems # relative to /workspace inside the container; enter full dir relative to project root to execute command!
         scope: tests # project folder the test runner applies to
+        report: # optional: machine-readable JUnit XML report -> compact, structured test output
+          format: junit
+          args: ["--junitxml={report}", "-o", "junit_family=xunit1"] # appended to command; {report} = harness-managed file outside the workspace
+          env: {} # env vars for reporters configured that way, e.g. JEST_JUNIT_OUTPUT_FILE: "{report}"
+          path: "{report}" # or a glob relative to cwd for fixed output dirs, e.g. target/surefire-reports/TEST-*.xml (add it to ignore_patterns)
     task_registry: benchmarks/math-problems/tasks/task_registry.yaml

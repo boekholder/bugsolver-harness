@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from repository.repo_config import DockerConfig, RepoConfig, TestRunnerConfig
+from repository.repo_config import DockerConfig, RepoConfig, ReportConfig, TestRunnerConfig
 from sandbox.docker_sandbox import ExecResult, Sandbox
 from sandbox.git_util import git
 
@@ -54,10 +54,12 @@ class FakeExec:
     """Stands in for `Sandbox.exec`: records calls, returns a configurable result."""
     result: ExecResult = field(default_factory=lambda: ExecResult(0, "1 passed"))
     calls: list[tuple[list[str], str, int]] = field(default_factory=list)
+    envs: list[dict | None] = field(default_factory=list)
 
-    def __call__(self, argv: list[str], cwd: str, timeout: int) -> ExecResult:
+    def __call__(self, argv: list[str], cwd: str, timeout: int, env: dict | None = None) -> ExecResult:
         self.calls.append((argv, cwd, timeout))
-        return self.result
+        self.envs.append(env)
+        return ExecResult(self.result.exit_code, self.result.output)   # fresh: report is set later
 
 
 @pytest.fixture
@@ -71,6 +73,27 @@ def workspace(tmp_path: Path) -> tuple[Path, Path]:
         p.write_bytes(content.encode())             # bytes: no newline translation on Windows
     git("init", "-q", cwd=host, git_dir=git_dir)
     return host, git_dir
+
+
+def junit_runner(**report) -> TestRunnerConfig:
+    """Runner with a JUnit report config (defaults: harness-managed report file)."""
+    return TestRunnerConfig(
+        name="junit", description="unit tests with report", command=["run-tests"],
+        target_args=["{target}"], test_args=None, timeout_s=30, cwd=REPO_ID, scope="tests",
+        report=ReportConfig.from_dict({"args": ["--junit={report}"], **report}),
+    )
+
+
+@pytest.fixture
+def junit_sandbox(workspace):
+    """Factory: sandbox whose only runner writes a JUnit report (`report` overrides its config)."""
+    def make(task=None, **report) -> Sandbox:
+        host, git_dir = workspace
+        sb = Sandbox(manager=None, repo=make_repo(test_runners=(junit_runner(**report),)),
+                     task=task or SimpleNamespace(test_runner=None), host_dir=host, git_dir=git_dir)
+        sb.exec = FakeExec(ExecResult(1, "raw test output"))
+        return sb
+    return make
 
 
 @pytest.fixture

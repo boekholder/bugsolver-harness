@@ -73,8 +73,9 @@ Inspect the repository, identify relevant components,
 examine implementations, and review existing tests.
 
 ## 3. Reproduction
-Attempt to create and execute a test that reproduces
+Create and execute a test that reproduces
 the reported bug.
+Do not assume that the existing test suite already covers the specified problem.
 
 ## 4. Diagnose
 Analyze the available evidence and identify the

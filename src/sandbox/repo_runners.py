@@ -14,9 +14,14 @@ def _expand(template: str, value: str, test: str | None = None) -> str:
     return out.replace("{test}", test) if test is not None else out
 
 
-def _command(runner) -> list[str]:
+def _command(runner, report_file: str | None = None) -> list[str]:
+    """Base command; with a report file, `{report}` is expanded and the report args follow."""
     cmd = runner.command
-    return shlex.split(cmd) if isinstance(cmd, str) else list(cmd)   # accepts old string form
+    argv = shlex.split(cmd) if isinstance(cmd, str) else list(cmd)   # accepts old string form
+    report = getattr(runner, "report", None)
+    if report is None or report_file is None:
+        return argv
+    return [a.replace("{report}", report_file) for a in [*argv, *report.args]]
 
 
 class RunnerCatalog:
@@ -65,6 +70,22 @@ class RunnerCatalog:
             rows.append(f"- {r.name}{mark} [scope: {r.scope}; {targets}; {single}]: {desc}")
         return "\n".join(rows)
 
+    # ---------- report ----------
+    @staticmethod
+    def report_env(runner, report_file: str) -> dict[str, str]:
+        report = getattr(runner, "report", None)
+        if report is None:
+            return {}
+        return {k: str(v).replace("{report}", report_file) for k, v in report.env}
+
+    def report_pattern(self, runner, report_file: str, container_root: str = "/workspace") -> str | None:
+        """Absolute container path (or glob) of the report file(s); None without report."""
+        report = getattr(runner, "report", None)
+        if report is None:
+            return None
+        path = report.path.replace("{report}", report_file)
+        return path if path.startswith("/") else posixpath.join(container_root, runner.cwd, path)
+
     # ---------- argv ----------
     def cwd_in_repo(self, runner) -> str:
         """Runner cwd is relative to /workspace and starts with the repo id."""
@@ -73,8 +94,9 @@ class RunnerCatalog:
         except ValueError:
             raise SandboxError(f"Runner '{runner.name}': cwd '{runner.cwd}' is outside repo '{self.repo.id}'")
 
-    def build_argv(self, runner, rel_target: str | None = None, test: str | None = None) -> list[str]:
-        argv = _command(runner)
+    def build_argv(self, runner, rel_target: str | None = None, test: str | None = None,
+                   report_file: str | None = None) -> list[str]:
+        argv = _command(runner, report_file)
         if not rel_target:
             return argv
         if not runner.target_args:
@@ -90,10 +112,10 @@ class RunnerCatalog:
             return argv + [_expand(t, arg, test) for t in templates]
         return argv + [_expand(t, arg) for t in runner.target_args]
 
-    def build_ids_argv(self, runner, test_ids: list[str]) -> list[str]:
+    def build_ids_argv(self, runner, test_ids: list[str], report_file: str | None = None) -> list[str]:
         """For evaluation: test ids come from the task and are passed through the same template.
         (Runners that need a combined form, e.g. Maven's -Dtest=A,B, need an extra config field.)"""
-        argv = _command(runner)
+        argv = _command(runner, report_file)
         if not test_ids:
             return argv
         template = runner.target_args or ["{target}"]
