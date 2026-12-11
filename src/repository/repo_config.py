@@ -40,6 +40,7 @@ class ReportConfig:
 
 @dataclass(frozen=True)
 class TestRunnerConfig:
+    __test__ = False                # not a pytest test class
     name: str
     description: str
     command: list[str]

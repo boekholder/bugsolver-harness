@@ -3,41 +3,57 @@ from __future__ import annotations
 import functools
 from langchain_core.tools import tool, BaseTool
 
-from sandbox.docker_sandbox import SandboxError, Sandbox
+from sandbox.docker_sandbox import ExecResult, SandboxError, Sandbox
 from sandbox.test_report import OutputLimits, render
+from tools.outcome import ToolOutcome
 
 
-def _safe(fn):
-    """Returns errors as observations, allowing the agent to react to them."""
+class ToolError(Exception):
+    """Call rejected by a tool; the message is the observation."""
+
+
+def _agent_tool(fn) -> BaseTool:
+    """Tool that returns errors as observations, allowing the agent to react to them.
+    `fn` returns the observation, or (observation, ToolOutcome). The model sees the text only;
+    the ToolOutcome becomes the artifact of the ToolMessage."""
     @functools.wraps(fn)
     def wrapper(*a, **kw):
         try:
-            return fn(*a, **kw)
+            res = fn(*a, **kw)
         except SandboxError as e:
-            return f"Sandbox-Error: {e}"
+            return f"Sandbox-Error: {e}", ToolOutcome("tool_error")
+        except ToolError as e:
+            return f"Error: {e}", ToolOutcome("tool_error")
         except Exception as e:
-            return f"Error: {type(e).__name__}: {e}"
-    return wrapper
+            return f"Error: {type(e).__name__}: {e}", ToolOutcome("tool_error")
+        return res if isinstance(res, tuple) else (res, ToolOutcome("ok"))
+    return tool(wrapper, response_format="content_and_artifact")
+
+
+def _test_stats(res: ExecResult) -> dict:
+    stats = {"exit": res.exit_code}
+    if res.report:          # without a usable report only the exit code is known
+        counts = res.report.counts
+        stats |= {"passed": counts["passed"], "failed": counts["failed"],
+                  "errors": counts["error"], "failed_ids": [c.id for c in res.report.problems]}
+    return stats
 
 
 def build_tools(sb: Sandbox, test_limits: OutputLimits = OutputLimits()) -> list[BaseTool]:
 
-    @tool
-    @_safe
+    @_agent_tool
     def read_file(path: str, start: int = 1, end: int | None = None) -> str:
         """Reads a file with line numbers. `path` is relative to the repo root.
         Optional `start`/`end` (1-based, inclusive) select a line range.
         Large files are truncated; the header shows the total line count."""
         return sb.files.read_lines(path, start, end)
 
-    @tool
-    @_safe
+    @_agent_tool
     def list_dir(path: str = ".") -> str:
         """Lists the contents of a directory (relative to the repo root)."""
         return sb.files.list_dir(path)
 
-    @tool
-    @_safe
+    @_agent_tool
     def search_files(pattern: str, path: str = ".", glob: str | None = None,
                      case_sensitive: bool = True) -> str:
         """Searches for an extended regex (ERE) in source and test files.
@@ -45,28 +61,27 @@ def build_tools(sb: Sandbox, test_limits: OutputLimits = OutputLimits()) -> list
         `glob`: filename filter such as '*.py'. Use read_file with start/end to see context."""
         return sb.files.search(pattern, path, glob, case_sensitive)
 
-    @tool
-    @_safe
+    @_agent_tool
     def edit_file(path: str, old: str, new: str) -> str:
         """Replaces `old` with `new` in the file. `old` must occur exactly once."""
         content = sb.files.read_file(path)          # raw, without line numbers
         n = content.count(old)
         if n != 1:
-            return f"Error: 'old' appears {n} times; it must appear exactly once."
+            raise ToolError(f"'old' appears {n} times; it must appear exactly once.")
         sb.files.write_file(path, content.replace(old, new))
         return "OK"
 
-    @tool
-    @_safe
+    @_agent_tool
     def insert_lines(path: str, after_line: int, text: str) -> str:
         """Inserts `text` after line `after_line` without changing existing lines.
         `after_line` is 1-based as shown by read_file; use 0 to insert at the start of the file.
         Include the correct indentation in `text`. Returns the edited region with line numbers."""
         return sb.files.insert_lines(path, after_line, text)
 
-    def run_tests(target: str = "", test: str | None = None, runner: str | None = None) -> str:
+    def run_tests(target: str = "", test: str | None = None, runner: str | None = None):
         res = sb.run_tests(target=target, test=test, runner_name=runner)
-        return render(res.exit_code, res.output, res.report, test_limits)
+        return (render(res.exit_code, res.output, res.report, test_limits),
+                ToolOutcome("ok", tests=_test_stats(res)))
 
     run_tests.__doc__ = (
             "Runs tests. `target`: optional file or directory path (relative to the repo root) "
@@ -76,9 +91,9 @@ def build_tools(sb: Sandbox, test_limits: OutputLimits = OutputLimits()) -> list
             "`runner`: optional runner name; chosen from the target path if omitted.\n"
             "Available runners:\n" + sb.runners.describe()
     )
-    run_tests_tool = tool(_safe(run_tests))
+    run_tests_tool = _agent_tool(run_tests)
 
-    @tool
+    @_agent_tool
     def submit(summary: str) -> str:
         """Submits the fix and concludes the episode. `summary`: a brief description of the change."""
         return "Submitted."

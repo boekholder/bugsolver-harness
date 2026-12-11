@@ -1,17 +1,20 @@
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from typing import TypedDict, Annotated
 import operator, time
 
-from langchain_core.messages import SystemMessage, HumanMessage, ToolMessage, BaseMessage, AIMessage
+from langchain_core.messages import SystemMessage, HumanMessage, BaseMessage, AIMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.constants import END, START
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import add_messages, StateGraph
+from pydantic import ValidationError
 
+from agents.tool_calls import ToolExecutor, ensure_call_ids, to_wire
 from inference.llm import load_profile, get_llm
 from tasks.task import TaskProblem, TaskBudget
+from tracing.trace import TraceRecorder
 
 SYSTEM = """
 # Role
@@ -134,7 +137,6 @@ class AgentState(TypedDict):
     tool_calls: Annotated[int, operator.add]
     input_tokens: Annotated[int, operator.add]
     output_tokens: Annotated[int, operator.add]
-    trace: Annotated[list[dict], operator.add]
     started_at: float
     status: str          # running | submitted | no_tool_call | budget_exceeded:<what> | recursion_limit
     summary: str
@@ -142,25 +144,19 @@ class AgentState(TypedDict):
 
 @dataclass
 class AgentResult:
+    """Outcome of a run. Calls and tokens are counted by the TraceRecorder, which also has them
+    if the run crashes."""
     status: str
-    steps: int
-    tool_calls: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
     summary: str = ""
-    trace: list[dict] = field(default_factory=list)
-
-
-def _truncate(text: str, max_chars: int) -> str:
-    if len(text) <= max_chars:
-        return text
-    half = max_chars // 2
-    return text[:half] + f"\n[... {len(text) - max_chars} chars truncated ...]\n" + text[-half:]
 
 
 class ReActAgent:
-    def __init__(self, profile: str | None = None):
-        self.profile = load_profile(profile)
+    ROLE = "main"               # `agent` field of the trace events
+
+    def __init__(self, profile: str | None = None, seed_offset: int = 0):
+        """`seed_offset` varies the profile's seed between repetitions."""
+        p = load_profile(profile)
+        self.profile = p if p.seed is None else replace(p, seed=p.seed + seed_offset)
         self.llm = get_llm(self.profile)
 
     def describe(self) -> dict:
@@ -181,56 +177,55 @@ class ReActAgent:
             return "timeout"
         return None
 
-    def _build_graph(self, tools: list[BaseTool], budget: TaskBudget):
-        tool_map = {t.name: t for t in tools}
+    def _build_graph(self, tools: list[BaseTool], budget: TaskBudget, trace: TraceRecorder):
         llm = self.llm.bind_tools(tools)
         #TODO: this probably needs better handling
         max_chars = budget.max_content_tokens * 4     # assumption: per-observation limit, ~4 chars/token
+        executor = ToolExecutor(tools, trace, self.ROLE, max_chars)
 
         def agent_node(state: AgentState, config: RunnableConfig):
             if reason := self._exceeded(state, budget):
                 return {"status": f"budget_exceeded:{reason}"}
-            ai: AIMessage = llm.invoke(state["messages"], config)
+            t0 = trace.now()
+            try:
+                ai: AIMessage = llm.invoke(to_wire(state["messages"]), config)
+            except ValidationError as e:
+                # LangChain rejects the whole message if tool arguments are valid JSON, but no
+                # object (e.g. a list): there is no message or call id to answer
+                trace.model_call(self.ROLE, t0, n_invalid=1, error=f"{type(e).__name__}: {e}")
+                obs = "Error: malformed tool call, the arguments must be a JSON object."
+                trace.tool_call(self.ROLE, trace.now(), tool="unknown", args={},
+                                outcome="malformed", obs=obs)
+                return {"messages": [HumanMessage(obs)], "model_calls": 1, "tool_calls": 1}
+            except BaseException as e:
+                trace.model_call(self.ROLE, t0, error=f"{type(e).__name__}: {e}")
+                raise
+            ai = ensure_call_ids(ai)
             usage = ai.usage_metadata or {}
+            tok_in, tok_out = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+            trace.model_call(self.ROLE, t0, tok_in=tok_in, tok_out=tok_out,
+                             n_tool_calls=len(ai.tool_calls), n_invalid=len(ai.invalid_tool_calls))
             update = {"messages": [ai], "model_calls": 1,
-                      "input_tokens": usage.get("input_tokens", 0),
-                      "output_tokens": usage.get("output_tokens", 0)}
+                      "input_tokens": tok_in, "output_tokens": tok_out}
             print(state["messages"][-1].id)
-            if not ai.tool_calls:
-                update |= {"status": "no_tool_call", "summary": ai.text() if callable(getattr(ai, "text", None)) else str(ai.content)}
+            if not ai.tool_calls and not ai.invalid_tool_calls:
+                update |= {"status": "no_tool_call", "summary": str(ai.text)}
             return update
 
         def tools_node(state: AgentState, config: RunnableConfig):
-            step = state["model_calls"]
-            msgs, trace, n_calls = [], [], 0
-            status, summary = "running", ""
-
             last_msg = state["messages"][-1]
-            if not isinstance(last_msg, AIMessage) or not last_msg.tool_calls:
-                return {"status": status, "summary": summary}
+            if not isinstance(last_msg, AIMessage):
+                return {"status": "running"}
 
+            msgs = [executor.reject(call).message for call in last_msg.invalid_tool_calls]
+            status, summary = "running", ""
             for call in last_msg.tool_calls:
-                if call["name"] == "submit":
-                    status = "submitted"
-                    summary = call["args"].get("summary", "")
-                    obs = str(tool_map[call["name"]].invoke(call["args"], config))
-                    n_calls += 1
-                    trace.append({"step": step, "tool": call["name"], "args": call["args"], "obs": obs})
-                    msgs.append(ToolMessage(content=obs, tool_call_id=call["id"]))
+                res = executor.run(call, config)
+                msgs.append(res.message)
+                if call["name"] == "submit" and res.ok:
+                    status, summary = "submitted", call["args"]["summary"]
                     break
-                try:
-                    obs = str(tool_map[call["name"]].invoke(call["args"], config))
-                except KeyError:
-                    obs = f"Unknown tool: {call['name']}"
-                except Exception as e:
-                    obs = f"Error: {type(e).__name__}: {e}"
-                obs = _truncate(obs, max_chars)
-                n_calls += 1
-                trace.append({"step": step, "tool": call["name"],
-                              "args": call["args"], "obs": obs[:500]})
-                msgs.append(ToolMessage(content=obs, tool_call_id=call["id"]))
-            return {"messages": msgs, "tool_calls": n_calls, "trace": trace,
-                    "status": status, "summary": summary}
+            return {"messages": msgs, "tool_calls": len(msgs), "status": status, "summary": summary}
 
         def route(next_node: str):
             return lambda s: END if s["status"] != "running" else next_node
@@ -245,8 +240,9 @@ class ReActAgent:
 
     # ---------- Run ----------
     def run(self, problem: TaskProblem, tools: list[BaseTool], budget: TaskBudget,
-            config: RunnableConfig | None = None, exclude: set[str] | frozenset[str] = frozenset()) -> AgentResult:
-        graph = self._build_graph(tools, budget)
+            trace: TraceRecorder, config: RunnableConfig | None = None,
+            exclude: set[str] | frozenset[str] = frozenset()) -> AgentResult:
+        graph = self._build_graph(tools, budget, trace)
 
         messages: list[BaseMessage] = [
             SystemMessage(SYSTEM),
@@ -256,7 +252,7 @@ class ReActAgent:
         init: AgentState = {
             "messages": messages,
             "model_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0,
-            "trace": [], "started_at": time.time(), "status": "running", "summary": "",
+            "started_at": time.time(), "status": "running", "summary": "",
         }
 
         cfg: RunnableConfig = {
@@ -266,13 +262,5 @@ class ReActAgent:
         try:
             s = graph.invoke(init, cfg)
         except GraphRecursionError:
-            return AgentResult(status="recursion_limit", steps=budget.max_steps)
-        return AgentResult(
-            status=s["status"],
-            steps=s["model_calls"],
-            tool_calls=s["tool_calls"],
-            input_tokens=s["input_tokens"],
-            output_tokens=s["output_tokens"],
-            summary=s["summary"],
-            trace=s["trace"]
-        )
+            return AgentResult(status="recursion_limit")
+        return AgentResult(status=s["status"], summary=s["summary"])

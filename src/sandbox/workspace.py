@@ -28,9 +28,6 @@ class AgentPatches:
     test: str
     other: str
 
-    def as_record(self) -> dict[str, str]:
-        return {"source_patch": self.source, "test_patch": self.test, "other_patch": self.other}
-
 
 class Workspace:
     """
@@ -148,6 +145,9 @@ class Workspace:
         f.parent.mkdir(exist_ok=True)
         f.write_text(patch, encoding="utf-8", newline="")
         self._git("apply", "--binary", str(f))
+
+    def apply_gold(self) -> None:
+        self._git("apply", str(self.task.patches.gold_patch))
 
     def apply_task_tests(self) -> None:
         self._git("apply", str(self.task.patches.test_patch))

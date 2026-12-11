@@ -7,7 +7,7 @@ import posixpath
 import re
 import tarfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 import docker.errors
@@ -29,6 +29,7 @@ class ExecResult:
     exit_code: int
     output: str
     report: TestReport | None = None    # None: runner has no report config
+    report_xml: list[bytes] = field(default_factory=list)   # raw documents behind `report`
 
 
 REPORT_DIR = "/tmp"                     # inside the container, outside the bind mount
@@ -125,7 +126,8 @@ class Sandbox:
                 self.exec(["rm", "-f", "--", *stale], runner.cwd, 30)
         env = self.runners.report_env(runner, report_file)
         res = self.exec(build(report_file), runner.cwd, runner.timeout_s, env=env)
-        res.report = parse_junit(self.read_container_files(pattern).values())
+        res.report_xml = list(self.read_container_files(pattern).values())
+        res.report = parse_junit(res.report_xml)
         if runner.report.managed:
             self.exec(["rm", "-f", "--", report_file], runner.cwd, 30)
         return res

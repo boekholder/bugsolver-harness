@@ -13,7 +13,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="bugsolver-harness: Agent based automated bug fixing")
     parser.add_argument("--repos", nargs="+", help="repository ids for benchmarks", required=False)
     parser.add_argument("--profile", default=None,  help="inference provider profile", required=False)
-    return parser.parse_args(argv)
+    parser.add_argument("--repetitions", type=int, default=1, help="runs per task, each with its own seed")
+    args = parser.parse_args(argv)
+    if args.repetitions < 1:
+        parser.error("--repetitions must be at least 1")
+    return args
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
@@ -27,10 +31,12 @@ def main(argv: list[str] | None = None) -> int:
     engine = Engine(
         repos=repos,
         project_root=root,
-        run_root=root / "runs/react-v1",
-        agent_factory=lambda: ReActAgent(selected_profile))
+        run_root=root / "runs",
+        run_name="react",
+        agent_factory=lambda repetition: ReActAgent(selected_profile, seed_offset=repetition - 1))
 
-    engine.run_all(tasks, root / "runs/react-v1/results.jsonl")
+    engine.run_all(tasks, args.repetitions)
+    print(f"Results: {engine.run_path}")
 
 
     return 0
