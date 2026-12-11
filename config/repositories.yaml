@@ -15,6 +15,7 @@ repositories:
       - tests
     readonly_paths: []
     ignore_patterns: [] # list .gitignore style patterns that are not already included in repositories .gitignore file, so that they won't appear on agent file operations
+    dependency_files: [requirements.txt] # files or directories (relative to repo root) that declare dependencies; must not change under no_new_dependencies
     test_runners:
       - name: unit-all # identifier
         description: execute unit tests via pytest # short desc for agent

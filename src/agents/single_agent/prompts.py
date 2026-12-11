@@ -165,3 +165,6 @@ Follow the steps in this order. Do not start a step before the previous one is d
 - Reproduction test: name, result before and after the fix
 - Remaining issues
 """
+
+# names as recorded in the run record
+PROMPTS = {"lose": SYSTEM_LOSE, "strict": SYSTEM_STRICT}

@@ -63,6 +63,7 @@ class RepoConfig:
     editable_paths: tuple[str, ...] = ()
     readonly_paths: tuple[str, ...] = ()
     ignore_patterns: tuple[str, ...] = ()
+    dependency_files: tuple[str, ...] = ()      # checked by `no_new_dependencies`; empty: not evaluated
     task_registry: str | None = None
 
     @property
@@ -85,7 +86,8 @@ def load_repos(path: str | Path, selected_repos: Collection[str] | None = None) 
         r = dict(r)
         r["docker"] = DockerConfig(**r["docker"])
         r["test_runners"] = tuple(_runner(t) for t in r.get("test_runners", []))
-        for k in ("source_paths", "test_paths", "editable_paths", "readonly_paths", "ignore_patterns"):
+        for k in ("source_paths", "test_paths", "editable_paths", "readonly_paths", "ignore_patterns",
+                  "dependency_files"):
             r[k] = tuple(r.get(k) or ())
 
         if not selected or r["id"] in selected_repos:

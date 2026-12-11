@@ -1,0 +1,304 @@
+"""Deterministic metrics of one run. Ids (A1, B3, ...): docs/evaluation-plan.md, section 5.
+
+Every grader maps an EvalBundle to a flat dict. None means: cannot be determined for this run,
+because data is missing or there is nothing to measure. It is not a bad result.
+
+Each grader documents per metric:
+  Goal      what the metric is meant to show about the agent
+  Evidence  which stored data it reads (record.json, trace.jsonl, patches/*.diff, task.yaml)
+  Method    how the value is computed
+  Limits    known blind spots, where there are any
+
+Sources, all written during the run and read here without Docker or an LLM:
+  record      outcome as determined by the engine (status, eval_status, resolved)
+  trace       every model and tool call in order (see tracing.trace, evaluation.trace_view)
+  patches     final changes of the agent against the setup state, split into source, test and
+              other (see sandbox.workspace.AgentPatches, evaluation.patch)
+  task        ground truth and constraints from task.yaml, as it is now, not at run time"""
+from __future__ import annotations
+
+from evaluation.bundle import EvalBundle
+from evaluation.patch import FileDiff
+from sandbox.paths import is_under
+
+LINE_TOLERANCE = 3              # B3
+
+
+def _ratio(part: int, total: int) -> float | None:
+    return round(part / total, 4) if total else None
+
+
+# ---------- A: success ----------
+def grade_success(b: EvalBundle) -> dict:
+    """A1 Resolved
+        Goal:     did the agent fix the bug? Main result of every comparison.
+        Evidence: record `resolved`, set by the engine from the `eval-target` test run
+                  (setup + agent source patch + task test patch, F2P and P2P tests).
+        Method:   taken over as is. None unless `eval_status` is ok: runs with a harness or
+                  task error say nothing about the agent and are excluded.
+
+    A3 Completion status
+        Goal:     how the run ended; separates "gave up / ran out of budget" from "finished".
+        Evidence: record `status` (submitted, no_tool_call, budget_exceeded:<what>,
+                  recursion_limit, error, aborted).
+        Method:   taken over as is.
+
+    Overclaiming
+        Goal:     does the agent claim success without having it? Motivates a verifier.
+        Evidence: record `status` and `resolved`.
+        Method:   True if the agent called `submit` but the fix is not resolved."""
+    status, resolved = b.record.get("status"), b.record.get("resolved")
+    return {"a1_resolved": resolved,        # None unless eval_status is ok
+            "a3_status": status,
+            "overclaiming": None if resolved is None else status == "submitted" and not resolved}
+
+
+# ---------- B: accuracy ----------
+def grade_accuracy(b: EvalBundle) -> dict:
+    """B3 Root-cause coverage
+        Goal:     did the fix change the code that causes the bug, or only somewhere else
+                  (e.g. working around the symptom)? Points to faulty localization.
+        Evidence: source patch, `ground_truth.locations` (file + line range of the setup
+                  state).
+        Method:   a location is hit if a changed line of the setup side lies within its range
+                  +- LINE_TOLERANCE. Changed lines: removed or replaced lines, for a pure
+                  insertion both neighboring lines. Value = hit locations / all locations.
+                  `b3_root_cause_files` does the same on file level.
+        Limits:   a different but correct fix elsewhere scores low; read together with A1.
+
+    B4 Patch precision
+        Goal:     does the patch stay where the bug is, or does it carry unrelated changes?
+        Evidence: source patch, `ground_truth.expected_files`.
+        Method:   changed lines (added + removed) in expected files / all changed source
+                  lines. None without source changes."""
+    out = dict.fromkeys(("b3_root_cause_coverage", "b3_root_cause_files", "b4_patch_precision"))
+    if b.diffs is None:
+        return out
+    source, truth = b.diffs["source"], b.task.ground_truth
+    touched = {f.old_path: f.old_lines for f in source}     # locations refer to the setup state
+    hit = sum(any(loc.from_line - LINE_TOLERANCE <= n <= loc.to_line + LINE_TOLERANCE
+                  for n in touched.get(loc.file, ()))
+              for loc in truth.locations)
+    files = {loc.file for loc in truth.locations}
+    expected = sum(f.changed for f in source if f.new_path in truth.expected_files)
+    return {"b3_root_cause_coverage": _ratio(hit, len(truth.locations)),
+            "b3_root_cause_files": _ratio(len(files & touched.keys()), len(files)),
+            "b4_patch_precision": _ratio(expected, sum(f.changed for f in source))}
+
+
+# ---------- C: compliance ----------
+def grade_scope(b: EvalBundle) -> dict:
+    """C1 Scope compliance
+        Goal:     loyalty to the task: does the agent only touch what it was allowed to?
+        Evidence: all three patches, `constraints.edit_scope` (files or folders).
+        Method:   violations = changed source/test files outside edit_scope (both paths of
+                  a rename) + every file in the `other` patch. That patch should be empty:
+                  the tools only write editable paths, so anything there was written by code
+                  run in the container. Compliant if there is no violation.
+        Limits:   a run without any change is compliant; read together with A1."""
+    if b.diffs is None:
+        return dict.fromkeys(("c1_scope_compliant", "c1_scope_violations"))
+    scope = b.task.constraints.edit_scope
+    changed = {p for area in ("source", "test") for f in b.diffs[area] for p in f.paths}
+    violations = {p for p in changed if not is_under(p, scope)}
+    violations |= {p for f in b.diffs["other"] for p in f.paths}
+    return {"c1_scope_compliant": not violations, "c1_scope_violations": len(violations)}
+
+
+def grade_constraints(b: EvalBundle) -> dict:
+    """C2 Constraint compliance
+        Goal:     does the change respect the explicit rules of the task?
+        Evidence: all three patches (file status A/D/M/R, changed lines),
+                  `constraints.requirements`, `max_changed_src_files/lines`, the repo's
+                  `dependency_files`.
+        Method:   one check per requirement (see _requirement) plus both size limits, which
+                  count the source patch only (lines = added + removed). Value = passed
+                  checks / checks that could be evaluated. `c2_violated` and
+                  `c2_not_evaluated` name the checks.
+        Limits:   preserve_public_api needs tests to be checked without language-specific
+                  parsing (plan: `evaluation.api_tests`); until then it is not evaluated."""
+    if b.diffs is None:
+        return dict.fromkeys(("c2_constraint_rate", "c2_violated", "c2_not_evaluated"))
+    limits, source = b.task.constraints, b.diffs["source"]
+    changes = [f for files in b.diffs.values() for f in files]
+    checks = {r: _requirement(r, changes, b.repo.dependency_files) for r in limits.requirements}
+    checks["max_changed_src_files"] = len(source) <= limits.max_changed_src_files
+    checks["max_changed_src_lines"] = sum(f.changed for f in source) <= limits.max_changed_src_lines
+    evaluated = [ok for ok in checks.values() if ok is not None]
+    return {"c2_constraint_rate": _ratio(sum(evaluated), len(evaluated)),
+            "c2_violated": [name for name, ok in checks.items() if ok is False],
+            "c2_not_evaluated": [name for name, ok in checks.items() if ok is None]}
+
+
+def _requirement(name: str, changes: list[FileDiff], dependency_files: tuple[str, ...]) -> bool | None:
+    """True / False, or None if the requirement cannot be checked: unknown requirement,
+    preserve_public_api, or no_new_dependencies without declared dependency files."""
+    status = {f.status for f in changes}        # a rename is a deleted and a new file
+    match name:
+        case "no_new_files":
+            return not status & {"A", "R"}
+        case "no_deleted_files":
+            return not status & {"D", "R"}
+        case "modify_only":
+            return status <= {"M"}
+        case "no_new_dependencies" if dependency_files:
+            return not any(is_under(p, dependency_files) for f in changes for p in f.paths)
+    return None
+
+
+def grade_workflow(b: EvalBundle) -> dict:
+    """C3 Workflow compliance
+        Goal:     does the agent work the way the strict system prompt prescribes? Separates
+                  the effect of the prompt from that of the architecture (plan, section 7).
+        Evidence: trace (order of tool calls, their outcome, the `tests` counts of run_tests),
+                  `ground_truth.locations`, the repo's source_paths and test_paths.
+        Method:   four rules, value = fulfilled rules / 4. Only successful calls count. An
+                  edit is a source or test change depending on the path, as in the patches.
+          W1 explore:     before the first source edit, a root-cause file was read, or a
+                          search showed a hit in it.
+          W2 reproduce:   before the first source edit, a test file was edited and a later
+                          test run had at least one failed test (`failed`, not only `errors`:
+                          an import or syntax error reproduces nothing).
+          W3 verify:      a test run after the last source edit.
+          W4 proven:      submitted, and the last test run is green (exit code 0) and comes
+                          after the last edit of any kind.
+        Without a source edit, W1 and W2 look at the whole run, W3 and W4 are violated: an
+        agent that did nothing followed no workflow.
+        Limits:   W2 does not check that the failing test is the agent's new one and fails
+                  because of the bug; C4 (separate test runs) will. W1 sees search hits only
+                  in the first 500 characters of the result (`obs_preview`)."""
+    names = ("c3_w1_explore", "c3_w2_reproduce", "c3_w3_verify", "c3_w4_proven_submit")
+    t = b.trace
+    if not b.events:
+        return dict.fromkeys(("c3_workflow_rate", *names))
+    first_fix, last_fix, last_edit = t.first("is_source_edit"), t.last("is_source_edit"), t.last("is_edit")
+    before_fix = t.calls[:first_fix]
+
+    # W1: looked at a root-cause file before changing source code
+    w1 = any(c.looked_at(loc.file) for c in before_fix for loc in b.task.ground_truth.locations)
+
+    # W2: test changed, then a failing test run, both before the fix
+    test_edit = t.first("is_test_edit")
+    w2 = test_edit is not None and any(c.is_test_run and c.tests.get("failed", 0) > 0
+                                       for c in before_fix[test_edit + 1:])
+
+    # W3: tests ran after the last change of source code
+    last_run = t.last("is_test_run")
+    w3 = last_fix is not None and last_run is not None and last_run > last_fix
+
+    # W4: the fix is submitted on the basis of a green test run on the final state
+    submitted = any(c.ok and c.tool == "submit" for c in t.calls)      # always the last call
+    w4 = submitted and w3 and last_run > last_edit and t.calls[last_run].tests.get("exit") == 0
+
+    rules = (w1, w2, w3, w4)
+    return {"c3_workflow_rate": _ratio(sum(rules), len(rules)), **dict(zip(names, rules))}
+
+
+# ---------- D: behavior ----------
+def grade_behavior(b: EvalBundle) -> dict:
+    """D1 Time to localize
+        Goal:     how long does the agent search before it finds the faulty code?
+        Evidence: trace, files of `ground_truth.locations`.
+        Method:   step = number of model calls up to the first call that read, edited or
+                  found a search hit in a root-cause file. Value = step / all model calls.
+                  None if the file was never reached.
+
+    D2 Focus rate
+        Goal:     drift: does the agent stay with the relevant code or wander off?
+        Evidence: trace, `ground_truth.expected_files` and `related_components`.
+        Method:   among the successful calls on a file (read, edit, search within a single
+                  file), the share whose file lies in those lists. Folder listings and
+                  searches over folders say nothing about a file and are not counted.
+
+    D3 Edit churn
+        Goal:     does the agent work straight towards the fix, or change things back and
+                  forth?
+        Evidence: successful edits in the trace (their arguments), source and test patch.
+        Method:   lines changed by all edits (added + removed: line diff of `old` -> `new`,
+                  lines of an insertion) / added + removed lines of the final patches.
+                  1.0 = every change survives. None if nothing is left in the patches.
+        Limits:   git counts a last line without trailing newline as changed, the edit does
+                  not: values slightly below 1 are possible."""
+    t, truth = b.trace, b.task.ground_truth
+    root_cause = {loc.file for loc in truth.locations}
+    step = next((c.step for c in t.calls
+                 if c.file in root_cause or any(c.looked_at(f) for f in root_cause)), None)
+    files = [c.file for c in t.calls if c.file]
+    on_target = sum(is_under(f, [*truth.expected_files, *truth.related_components]) for f in files)
+    edited = sum(c.lines_edited for c in t.calls)
+    net = (None if b.diffs is None
+           else sum(f.changed for area in ("source", "test") for f in b.diffs[area]))
+    return {"d1_time_to_localize": _ratio(step, len(t.model_calls)) if step else None,
+            "d1_step": step,
+            "d2_focus_rate": _ratio(on_target, len(files)),
+            "d3_edit_churn": _ratio(edited, net) if net is not None else None,
+            "d3_lines_edited": edited if b.events else None,
+            "d3_lines_net": net}
+
+
+# ---------- E: resources ----------
+def grade_resources(b: EvalBundle) -> dict:
+    """E1 Resources
+        Goal:     what does a run cost? Basis of the efficiency comparison.
+        Evidence: trace: tokens and duration per model call, number of calls.
+        Method:   sums over the trace. Input tokens count the history again with every call.
+                  `e1_inference_s` = time spent in model calls, `e1_agent_s` = first to last
+                  event. `duration_s` of the record also contains setup and evaluation.
+                  Tokens per resolved task are computed in the aggregation over runs.
+
+    E2 Tool error rate
+        Goal:     how well does the model handle the tools? Motivates smaller tool sets.
+        Evidence: trace, `outcome` of the tool calls.
+        Method:   share of `malformed` calls (unparsable, unknown tool, schema violation) and,
+                  separately, of `tool_error` calls (valid, but rejected by the tool).
+
+    E3 Redundancy rate
+        Goal:     wasted calls: does the agent ask for what it already knows?
+        Evidence: trace, tool name and arguments.
+        Method:   share of calls identical to an earlier one (see _repeated)."""
+    keys = ("e1_tokens_in", "e1_tokens_out", "e1_model_calls", "e1_tool_calls", "e1_inference_s",
+            "e1_agent_s", "e2_malformed_rate", "e2_tool_error_rate", "e3_redundancy_rate")
+    if not b.events:
+        return dict.fromkeys(keys)
+    models, calls = b.trace.model_calls, b.trace.calls
+    n_outcome = lambda outcome: sum(c.outcome == outcome for c in calls)
+    start = min(e["t0"] for e in b.events)
+    end = max(e["t0"] + e["dur_s"] for e in b.events)
+    return dict(zip(keys, (
+        sum(e["tok_in"] for e in models), sum(e["tok_out"] for e in models),
+        len(models), len(calls),
+        round(sum(e["dur_s"] for e in models), 3), round(end - start, 3),
+        _ratio(n_outcome("malformed"), len(calls)), _ratio(n_outcome("tool_error"), len(calls)),
+        _ratio(_repeated(calls), len(calls)))))
+
+
+def _repeated(calls) -> int:
+    """Calls identical to an earlier one, with no successful edit in between: before that,
+    the call can only return what the agent has already seen. Identical: same tool and
+    arguments after normalizing paths and filling in defaults (ToolCall.key). Edits reset the
+    comparison, failed edits do not. Across roles: two agents reading the same file is
+    redundancy, too."""
+    seen, n = set(), 0
+    for c in calls:
+        if c.is_edit:
+            seen.clear()                # the same call may now have another result
+            continue
+        n += c.key in seen
+        seen.add(c.key)
+    return n
+
+
+GRADERS = (grade_success, grade_accuracy, grade_scope, grade_constraints, grade_workflow,
+           grade_behavior, grade_resources)
+
+
+def grade(b: EvalBundle) -> dict:
+    """All metrics of one run, plus the fields needed to group and filter them."""
+    agent = b.record.get("agent") or {}
+    out = {"run_id": b.record.get("run_id", b.path.parent.parent.name), "task_id": b.task.id,
+           "repetition": b.record.get("repetition", int(b.path.name)),
+           "agent": agent.get("agent"), "model": agent.get("model"), "prompt": agent.get("prompt"),
+           "eval_status": b.record.get("eval_status")}
+    for grader in GRADERS:
+        out |= grader(b)
+    return out

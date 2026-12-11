@@ -1,0 +1,363 @@
+"""Graders on synthetic runs. One task: bug in src/app.x, lines 20-21; tests in tests/."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import grade as grade_cli
+from evaluation.bundle import EvalBundle, find_runs, load_bundle
+from evaluation.graders import (grade, grade_accuracy, grade_behavior, grade_constraints,
+                                grade_resources, grade_scope, grade_success, grade_workflow)
+from repository.repo_config import DockerConfig, RepoConfig, load_repos
+from tasks.task import BenchmarkTask
+
+REPO = RepoConfig(id="demo", url="", default_branch="main", docker=DockerConfig("D", ".", "i"),
+                  test_runners=(), source_paths=("src",), test_paths=("tests",),
+                  editable_paths=("src", "tests"), dependency_files=("deps.lock",))
+SRC, TEST = "src/app.x", "tests/app_test.x"
+
+
+def make_task(**constraints) -> BenchmarkTask:
+    loc = {"file": SRC, "symbol": "f", "from_line": 20, "to_line": 21}
+    level = dict.fromkeys(("dependency_complexity", "diagnosis_complexity", "repair_complexity",
+                           "locality", "test_complexity", "overall_complexity"), "low")
+    return BenchmarkTask(
+        id="t", repo_id="demo", task_dir=".",
+        metadata=dict(lang="x", lang_version="1", base_commit="c", title="t", category="c",
+                      difficulty_dimensions=level),
+        problem=dict(error_desc="e", actual_behavior="a", expected_behavior="b"),
+        ground_truth=dict(description="d", root_cause=dict(type="t", description="d"),
+                          locations=[loc, loc | {"from_line": 100, "to_line": 100}],
+                          related_components=["src/lib"], expected_files=[SRC, TEST]),
+        patches=dict(setup_patch="s", test_patch="t", gold_patch="g"),
+        budget=dict(max_steps=1, max_tokens=1, timeout_s=1, max_model_calls=1, max_tool_calls=1,
+                    max_content_tokens=1, max_retries=0),
+        evaluation=dict(fail_to_pass_tests=[], test_runner="u"),
+        constraints=dict(edit_scope=[SRC, TEST], max_changed_src_files=1,
+                         max_changed_src_lines=3) | constraints)
+
+
+def bundle(*calls, record=None, patches=None, **constraints) -> EvalBundle:
+    """One model call per tool call. `patches`: changes by area, missing areas are empty."""
+    events = []
+    for c in calls:
+        t = float(len(events))
+        events += [{"seq": len(events), "agent": "main", "kind": "model_call", "t0": t, "dur_s": 0.75,
+                    "tok_in": 10, "tok_out": 2, "n_tool_calls": 1, "n_invalid": 0},
+                   {"seq": len(events) + 1, "agent": "main", "kind": "tool_call", "t0": t + 1,
+                    "dur_s": 0.5, **c}]
+    full = {"source": "", "test": "", "other": ""} | patches if patches is not None else None
+    return EvalBundle(Path("runs/r/t/01"), make_task(**constraints), REPO, record or {}, events, full)
+
+
+def call(tool, outcome="ok", preview="", tests=None, **args) -> dict:
+    c = {"tool": tool, "args": args, "outcome": outcome, "obs_preview": preview}
+    return c | ({"tests": tests} if tests else {})
+
+
+def read(path=SRC, **kw): return call("read_file", path=path, **kw)
+def edit(path=SRC, old="a", new="b", **kw): return call("edit_file", path=path, old=old, new=new, **kw)
+def run(failed=0, errors=0, **kw):
+    return call("run_tests", tests={"exit": int(bool(failed or errors)), "passed": 1, "failed": failed,
+                                    "errors": errors, "failed_ids": []}, **kw)
+
+
+SUBMIT = call("submit", summary="s")
+EDIT_TEST = edit(TEST)
+IDEAL = (read(), EDIT_TEST, run(failed=1), edit(), run(), SUBMIT)
+
+
+def diff(path=SRC, line=20, n=1, header="") -> str:
+    """Replaces `n` lines from `line` on."""
+    body = "".join("-a\n" for _ in range(n)) + "".join("+b\n" for _ in range(n))
+    return (f"diff --git a/{path} b/{path}\n{header}--- a/{path}\n+++ b/{path}\n"
+            f"@@ -{line},{n} +{line},{n} @@\n{body}")
+
+
+NEW = "new file mode 100644\n"
+DELETED = "deleted file mode 100644\n"
+
+
+def rename(old, new):
+    return (f"diff --git a/{old} b/{new}\nsimilarity index 100%\n"
+            f"rename from {old}\nrename to {new}\n")
+
+
+# ---------- A ----------
+@pytest.mark.parametrize("status,resolved,overclaiming", [
+    ("submitted", True, False), ("submitted", False, True), ("submitted", None, None),
+    ("no_tool_call", False, False), ("aborted", None, None)])
+def test_success(status, resolved, overclaiming):
+    assert grade_success(bundle(record={"status": status, "resolved": resolved})) == {
+        "a1_resolved": resolved, "a3_status": status, "overclaiming": overclaiming}
+
+
+# ---------- B ----------
+class TestAccuracy:
+    @pytest.mark.parametrize("line,hit", [(16, 0), (17, .5), (20, .5), (24, .5), (25, 0), (103, .5)])
+    def test_line_tolerance(self, line, hit):
+        m = grade_accuracy(bundle(patches={"source": diff(line=line)}))
+        assert (m["b3_root_cause_coverage"], m["b3_root_cause_files"]) == (hit, 1)
+
+    def test_all_locations(self):
+        two = diff(line=20) + diff(line=100).split("+++ b/src/app.x\n")[1]
+        assert grade_accuracy(bundle(patches={"source": two}))["b3_root_cause_coverage"] == 1
+
+    def test_other_file(self):
+        m = grade_accuracy(bundle(patches={"source": diff("src/other.x")}))
+        assert m == {"b3_root_cause_coverage": 0, "b3_root_cause_files": 0, "b4_patch_precision": 0}
+
+    def test_precision(self):
+        m = grade_accuracy(bundle(patches={"source": diff(n=3) + diff("src/other.x")}))
+        assert m["b4_patch_precision"] == .75
+
+    def test_no_change(self):
+        m = grade_accuracy(bundle(patches={}))
+        assert (m["b3_root_cause_coverage"], m["b4_patch_precision"]) == (0, None)
+
+
+# ---------- C1 / C2 ----------
+class TestScope:
+    @pytest.mark.parametrize("patches,violations", [
+        ({}, 0),
+        ({"source": diff(), "test": diff(TEST)}, 0),
+        ({"source": diff() + diff("src/b.x"), "test": diff("tests/b.x")}, 2),
+        ({"other": diff("conftest.x", header=NEW)}, 1),
+        ({"source": rename(SRC, "src/b.x")}, 1)])
+    def test_scope(self, patches, violations):
+        assert grade_scope(bundle(patches=patches)) == {
+            "c1_scope_compliant": violations == 0, "c1_scope_violations": violations}
+
+    def test_folder_as_scope(self):
+        b = bundle(patches={"source": diff("src/b.x")}, edit_scope=["src"])
+        assert grade_scope(b)["c1_scope_compliant"]
+
+
+class TestConstraints:
+    @pytest.mark.parametrize("requirement,change,ok", [
+        ("no_new_files", diff(), True),
+        ("no_new_files", diff(header=NEW), False),
+        ("no_new_files", rename(SRC, "src/b.x"), False),
+        ("no_deleted_files", diff(header=NEW), True),
+        ("no_deleted_files", diff(header=DELETED), False),
+        ("no_deleted_files", rename(SRC, "src/b.x"), False),
+        ("modify_only", diff(), True),
+        ("modify_only", diff(header=NEW), False),
+        ("modify_only", diff(header=DELETED), False),
+        ("no_new_dependencies", diff(), True),
+        ("no_new_dependencies", diff("deps.lock"), False)])
+    def test_requirement(self, requirement, change, ok):
+        for area in ("source", "test", "other"):        # agent changes count everywhere
+            m = grade_constraints(bundle(patches={area: change}, requirements=[requirement]))
+            assert m["c2_violated"] == ([] if ok else [requirement])
+
+    def test_not_evaluated_does_not_count(self):
+        m = grade_constraints(bundle(patches={}, requirements=["preserve_public_api"]))
+        assert m == {"c2_constraint_rate": 1, "c2_violated": [],
+                     "c2_not_evaluated": ["preserve_public_api"]}
+
+    def test_dependencies_not_declared(self):
+        b = bundle(patches={}, requirements=["no_new_dependencies"])
+        b = EvalBundle(b.path, b.task, RepoConfig("demo", "", "main", REPO.docker, ()), {}, [], b.patches)
+        assert grade_constraints(b)["c2_not_evaluated"] == ["no_new_dependencies"]
+
+    def test_size_limits_count_source_only(self):
+        big = diff(n=9)
+        assert grade_constraints(bundle(patches={"test": big}))["c2_violated"] == []
+        m = grade_constraints(bundle(patches={"source": big}))
+        assert (m["c2_violated"], m["c2_constraint_rate"]) == (["max_changed_src_lines"], .5)
+        m = grade_constraints(bundle(patches={"source": diff() + diff("src/b.x")}))
+        assert m["c2_violated"] == ["max_changed_src_files", "max_changed_src_lines"]
+
+
+# ---------- C3 ----------
+def workflow(*calls) -> str:
+    """Fulfilled rules, e.g. '1 34'."""
+    m = grade_workflow(bundle(*calls))
+    rules = [v for k, v in m.items() if k != "c3_workflow_rate"]
+    assert m["c3_workflow_rate"] == sum(rules) / 4
+    return "".join(str(i) if ok else " " for i, ok in enumerate(rules, 1))
+
+
+class TestWorkflow:
+    def test_ideal(self):
+        assert workflow(*IDEAL) == "1234"
+
+    @pytest.mark.parametrize("explore,ok", [
+        (read("/workspace/demo/src/app.x"), True),
+        (read("./src/app.x"), True),
+        (read("src/other.x"), False),
+        (read(outcome="tool_error"), False),
+        (call("search_files", pattern="f", path="src", preview=f"src/b.x:1:f\n{SRC}:20:f"), True),
+        (call("search_files", pattern="f", path="src", preview="No results."), False),
+        (call("list_dir", path="src"), False)])
+    def test_w1(self, explore, ok):
+        assert workflow(explore, *IDEAL[1:])[0] == ("1" if ok else " ")
+
+    def test_w1_after_the_fix(self):
+        assert workflow(edit(), read()) == "    "
+
+    @pytest.mark.parametrize("steps,ok", [
+        ((run(failed=1), EDIT_TEST), False),                    # order
+        ((EDIT_TEST, run()), False),                            # passes: no reproduction
+        ((EDIT_TEST, run(errors=1)), False),                    # import or syntax error
+        ((EDIT_TEST, call("run_tests", tests={"exit": 2})), False),     # no report
+        ((EDIT_TEST, run(failed=1, outcome="tool_error")), False),
+        ((edit(TEST, outcome="tool_error"), run(failed=1)), False),
+        ((EDIT_TEST, run(errors=1), EDIT_TEST, run(failed=1)), True),
+        ((call("insert_lines", path=TEST, after_line=1, text="x"), run(failed=1)), True)])
+    def test_w2(self, steps, ok):
+        assert workflow(read(), *steps, edit(), run(), SUBMIT) == ("1234" if ok else "1 34")
+
+    def test_w2_after_the_fix(self):
+        assert workflow(read(), edit(), EDIT_TEST, run(failed=1), edit(), run(), SUBMIT) == "1 34"
+
+    @pytest.mark.parametrize("end,fulfilled", [
+        ((SUBMIT,), "12  "),                                    # last run is before the fix
+        ((run(outcome="tool_error"), SUBMIT), "12  "),
+        ((run(failed=1), SUBMIT), "123 "),
+        ((run(), run(failed=1), SUBMIT), "123 "),
+        ((run(), EDIT_TEST, SUBMIT), "123 "),                   # test changed after the last run
+        ((run(), edit(), SUBMIT), "12  "),
+        ((run(), edit(outcome="tool_error"), SUBMIT), "1234"),  # nothing changed
+        ((run(),), "123 "),                                     # no submit
+        ((run(), call("submit", outcome="malformed")), "123 ")])
+    def test_w3_w4(self, end, fulfilled):
+        assert workflow(*IDEAL[:4], *end) == fulfilled
+
+    def test_without_fix(self):
+        assert workflow(read(), EDIT_TEST, run(failed=1), run(), SUBMIT) == "12  "
+
+    def test_test_folder_inside_source_folder(self):
+        b = bundle(read(), edit("src/test/t.x"), run(failed=1), edit(), run(), SUBMIT)
+        repo = RepoConfig("demo", "", "main", REPO.docker, (), source_paths=("src",), test_paths=("src/test",))
+        b = EvalBundle(b.path, b.task, repo, {}, b.events, None)
+        assert grade_workflow(b)["c3_workflow_rate"] == 1
+
+
+# ---------- D ----------
+class TestBehavior:
+    @pytest.mark.parametrize("calls,step,time", [
+        ((call("list_dir"), read("src/b.x"), read(), read()), 3, .75),
+        ((call("search_files", pattern="f", preview=f"{SRC}:1:f"), read()), 1, .5),
+        ((edit(),), 1, 1),
+        ((read("src/b.x"),), None, None)])
+    def test_localize(self, calls, step, time):
+        m = grade_behavior(bundle(*calls))
+        assert (m["d1_step"], m["d1_time_to_localize"]) == (step, time)
+
+    def test_focus(self):
+        b = bundle(read(), read(TEST), read("src/lib/x.x"), read("src/b.x"),     # 3 of 4
+                   call("list_dir", path="src"), read("src/c.x", outcome="tool_error"),    # not counted
+                   call("search_files", pattern="f", path="src", preview="src/b.x:1:f"))
+        assert grade_behavior(b)["d2_focus_rate"] == .75
+
+    def test_focus_counts_search_in_a_file(self):
+        b = bundle(read(), call("search_files", pattern="f", path="src/b.x", preview="src/b.x:1:f"))
+        assert grade_behavior(b)["d2_focus_rate"] == .5
+
+    def test_churn(self):
+        b = bundle(edit(old="x\na\ny", new="x\nb\ny"), edit(old="b", new="c"),
+                   edit(outcome="tool_error"), edit(TEST, old="", new="new"),
+                   call("insert_lines", path=TEST, after_line=1, text="1\n2\n"),
+                   patches={"source": diff(n=1), "test": diff(TEST)})
+        m = grade_behavior(b)
+        assert (m["d3_lines_edited"], m["d3_lines_net"], m["d3_edit_churn"]) == (7, 4, 1.75)
+
+    def test_churn_everything_reverted(self):
+        m = grade_behavior(bundle(edit(), patches={}))
+        assert (m["d3_edit_churn"], m["d3_lines_edited"], m["d3_lines_net"]) == (None, 2, 0)
+
+
+# ---------- E ----------
+class TestResources:
+    def test_totals(self):
+        m = grade_resources(bundle(read(), read("x", outcome="malformed"), SUBMIT,
+                                   edit(outcome="tool_error")))
+        assert {k: m[k] for k in m if not k.startswith("e3")} == {
+            "e1_tokens_in": 40, "e1_tokens_out": 8, "e1_model_calls": 4, "e1_tool_calls": 4,
+            "e1_inference_s": 3, "e1_agent_s": 7.5, "e2_malformed_rate": .25, "e2_tool_error_rate": .25}
+
+    @pytest.mark.parametrize("calls,repeated", [
+        ((read(), read()), 1),
+        ((read(), read("/workspace/demo/src/app.x"), read("./src/app.x", start=1)), 2),
+        ((call("list_dir"), call("list_dir", path=".")), 1),
+        ((run(), run(target="")), 1),
+        ((read(), read(start=5)), 0),
+        ((read(), read(TEST), read()), 1),
+        ((read(), edit(), read()), 0),
+        ((read(), edit(outcome="tool_error"), read()), 1),
+        ((edit(outcome="tool_error"), edit(outcome="tool_error")), 1)])
+    def test_redundancy(self, calls, repeated):
+        assert grade_resources(bundle(*calls))["e3_redundancy_rate"] == round(repeated / len(calls), 4)
+
+
+# ---------- incomplete runs ----------
+class TestLoading:
+    TASKS, REPOS = {"t": make_task()}, {"demo": REPO}
+
+    def load(self, path):
+        return load_bundle(path, self.TASKS, self.REPOS)
+
+    @pytest.fixture
+    def run_path(self, tmp_path):
+        p = tmp_path / "r" / "t" / "01"
+        p.mkdir(parents=True)
+        return p
+
+    def test_complete_run(self, run_path):
+        b = bundle(*IDEAL)
+        record = {"run_id": "r", "task_id": "t", "repetition": 3, "eval_status": "ok", "resolved": True,
+                  "status": "submitted", "agent": {"agent": "x", "model": "m", "prompt": "strict"}}
+        (run_path / "record.json").write_text(json.dumps(record))
+        (run_path / "trace.jsonl").write_text("".join(json.dumps(e) + "\n" for e in b.events))
+        (run_path / "patches").mkdir()
+        for name, text in {"source": diff(), "test": diff(TEST), "other": ""}.items():
+            (run_path / "patches" / f"{name}.diff").write_text(text)
+        m = grade(self.load(run_path))
+        assert (m["run_id"], m["task_id"], m["repetition"], m["prompt"]) == ("r", "t", 3, "strict")
+        assert (m["a1_resolved"], m["c3_workflow_rate"], m["c1_scope_compliant"]) == (True, 1, True)
+
+    def test_empty_folder(self, run_path):
+        m = grade(self.load(run_path))
+        assert (m["run_id"], m["task_id"], m["repetition"]) == ("r", "t", 1)
+        assert all(v is None for k, v in m.items() if k not in ("run_id", "task_id", "repetition"))
+
+    def test_cut_off_trace(self, run_path):
+        line = json.dumps(bundle(read()).events[0])
+        (run_path / "trace.jsonl").write_text(f'{line}\n{line[:20]}')
+        assert len(self.load(run_path).events) == 1
+        (run_path / "trace.jsonl").write_text(f'{line[:20]}\n{line}\n')     # not at the end: damaged
+        with pytest.raises(json.JSONDecodeError):
+            self.load(run_path)
+
+    def test_without_tool_calls(self, run_path):
+        (run_path / "trace.jsonl").write_text(json.dumps(bundle(read()).events[0] | {"error": "x"}))
+        m = grade(self.load(run_path))
+        assert (m["e1_model_calls"], m["e2_malformed_rate"], m["c3_workflow_rate"]) == (1, None, 0)
+
+    def test_incomplete_patches(self, run_path):
+        (run_path / "patches").mkdir()
+        (run_path / "patches/source.diff").write_text(diff())
+        assert self.load(run_path).patches is None
+
+    def test_unknown_task(self, run_path):
+        with pytest.raises(ValueError, match="unknown task"):
+            load_bundle(run_path, {}, {})
+
+    def test_find_runs(self, run_path):
+        (run_path / "workspace/agent").mkdir(parents=True)
+        (run_path.parents[1] / "results.jsonl").touch()
+        assert find_runs(run_path.parents[1]) == [run_path]
+
+
+def test_cli_rejects_a_folder_without_runs(tmp_path):
+    with pytest.raises(SystemExit):
+        grade_cli.main([str(tmp_path)])
+
+
+def test_dependency_files_are_configured():
+    root = Path(__file__).resolve().parents[2]
+    assert all(r.dependency_files for r in load_repos(root / "config/repositories.yaml").values())

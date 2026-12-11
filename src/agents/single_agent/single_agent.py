@@ -11,13 +11,13 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import add_messages, StateGraph
 from pydantic import ValidationError
 
-from agents.single_agent.prompts import SYSTEM_STRICT
+from agents.single_agent.prompts import PROMPTS
 from agents.tool_calls import ToolExecutor, ensure_call_ids, to_wire
 from inference.llm import load_profile, get_llm
 from tasks.task import TaskProblem, TaskBudget
 from tracing.trace import TraceRecorder
 
-SYSTEM = SYSTEM_STRICT
+PROMPT = "strict"           # key of PROMPTS, stored in the run record
 
 class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
@@ -50,7 +50,7 @@ class ReActAgent:
     def describe(self) -> dict:
         p = self.profile
         return {"agent": "react-single-graph", "profile": p.name, "model": p.model,
-                "temperature": p.temperature, "seed": p.seed}
+                "prompt": PROMPT, "temperature": p.temperature, "seed": p.seed}
 
     # ---------- Graph ----------
     @staticmethod
@@ -133,7 +133,7 @@ class ReActAgent:
         graph = self._build_graph(tools, budget, trace)
 
         messages: list[BaseMessage] = [
-            SystemMessage(SYSTEM),
+            SystemMessage(PROMPTS[PROMPT]),
             HumanMessage(problem.to_markdown(exclude=exclude)),
         ]
 

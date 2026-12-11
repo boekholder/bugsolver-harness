@@ -187,5 +187,6 @@ def test_unencodable_model_output(tmp_path):
 def test_seed_offset(monkeypatch):
     monkeypatch.setenv("MAC_BASE_URL", "http://localhost:1")
     monkeypatch.setenv("MAC_API_KEY", "x")
-    seeds = [ReActAgent("qwen_mac", seed_offset=i).describe()["seed"] for i in range(3)]
-    assert seeds == [42, 43, 44]
+    agents = [ReActAgent("qwen_mac", seed_offset=i) for i in range(3)]
+    assert [a.describe()["seed"] for a in agents] == [42, 43, 44]
+    assert agents[0].describe()["prompt"] == "strict"
