@@ -27,7 +27,7 @@ problem:
   error_desc: When calculating prime numbers, the number 3 ist not recognized as a prime number.
   reproduction_steps:
     - Call math helper for prime checks with 3 as input.
-  actual_behavior: Using input 3 on prime check, output is True
+  actual_behavior: Using input 3 on prime check, output is False
   expected_behavior: Using input 3 on prime check, output is True
   constraints:
     - Following any changes to the primality check, every number must still be correctly identified as either a prime number or a non-prime number.
