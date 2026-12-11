@@ -4,14 +4,17 @@ import posixpath
 import shlex
 from pathlib import PurePosixPath
 
+from repository.repo_config import TestRunnerConfig
 from sandbox.errors import SandboxError
 from sandbox.paths import is_under
 
 
-def _expand(template: str, value: str, test: str | None = None) -> str:
-    stem = PurePosixPath(value).stem
-    out = template.replace("{target}", value).replace("{stem}", stem)
-    return out.replace("{test}", test) if test is not None else out
+def _expand(template: str, value: str) -> str:
+    return template.replace("{target}", value).replace("{stem}", PurePosixPath(value).stem)
+
+
+def _covers(runner, rel: str) -> bool:
+    return runner.scope in ("", ".") or is_under(rel, (runner.scope,))
 
 
 def _command(runner, report_file: str | None = None) -> list[str]:
@@ -47,27 +50,30 @@ class RunnerCatalog:
                 return r
         raise SandboxError(f"Unknown runner: {name!r}. Available: {', '.join(self.names())}")
 
-    def pick(self, name: str | None, rel_target: str | None):
-        """Explicit name wins; otherwise the default if it covers the target, else any that does."""
-        if name:
-            return self.get(name)
-        if not rel_target:
-            return self.default
-        covering = [r for r in self.repo.test_runners if is_under(rel_target, (r.scope,))]
-        if not covering:
-            scopes = ", ".join(f"{r.name}={r.scope}" for r in self.repo.test_runners)
-            raise SandboxError(f"No test runner covers '{rel_target}'. Scopes: {scopes}")
-        return self.default if self.default in covering else covering[0]
+    def resolve(self, rel_target: str | None) -> tuple[TestRunnerConfig, str | None, str]:
+        """(runner, target, note) for the path an agent wants tested. target None: full scope.
+        Which paths hold tests is declared by the runner scopes. A path no runner can select
+        (e.g. a source file) falls back to a full run; the note tells the agent."""
+        if not rel_target or rel_target == ".":
+            return self.default, None, ""
+        covering = [r for r in self.repo.test_runners if _covers(r, rel_target)]
+        covering.sort(key=lambda r: r is not self.default)          # stable: default first
+        for r in covering:
+            if r.target_args:
+                return r, rel_target, ""
+        if covering:
+            r, reason = covering[0], "cannot be run separately"
+        else:
+            r, reason = self.default, "is not a test location"
+        return r, None, f"Note: '{rel_target}' {reason}; ran all tests in '{r.scope}' instead."
 
     def describe(self) -> str:
-        default = self.default.name
+        """Test locations, for the tool description."""
         rows = []
         for r in self.repo.test_runners:
-            mark = " (default)" if r.name == default else ""
-            targets = "target allowed" if r.target_args else "always runs full scope"
-            desc = getattr(r, "description", "") or ""
-            single = "single test allowed" if getattr(r, "test_args", None) else "no single tests"
-            rows.append(f"- {r.name}{mark} [scope: {r.scope}; {targets}; {single}]: {desc}")
+            mark = " (default)" if r is self.default else ""
+            full = "" if r.target_args else " [always runs completely]"
+            rows.append(f"- {r.scope}{mark}: {r.description}{full}")
         return "\n".join(rows)
 
     # ---------- report ----------
@@ -94,22 +100,12 @@ class RunnerCatalog:
         except ValueError:
             raise SandboxError(f"Runner '{runner.name}': cwd '{runner.cwd}' is outside repo '{self.repo.id}'")
 
-    def build_argv(self, runner, rel_target: str | None = None, test: str | None = None,
+    def build_argv(self, runner, rel_target: str | None = None,
                    report_file: str | None = None) -> list[str]:
         argv = _command(runner, report_file)
         if not rel_target:
             return argv
-        if not runner.target_args:
-            raise SandboxError(f"Runner '{runner.name}' always runs its full scope; call without target")
-        if not is_under(rel_target, (runner.scope,)):
-            raise SandboxError(f"Runner '{runner.name}' only covers '{runner.scope}'")
-
         arg = posixpath.relpath(rel_target, self.cwd_in_repo(runner))
-        if test:
-            templates = getattr(runner, "test_args", None)
-            if not templates:
-                raise SandboxError(f"Runner '{runner.name}' cannot run a single test; omit `test`")
-            return argv + [_expand(t, arg, test) for t in templates]
         return argv + [_expand(t, arg) for t in runner.target_args]
 
     def build_ids_argv(self, runner, test_ids: list[str], report_file: str | None = None) -> list[str]:

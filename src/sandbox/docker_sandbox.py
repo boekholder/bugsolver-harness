@@ -30,6 +30,7 @@ class ExecResult:
     output: str
     report: TestReport | None = None    # None: runner has no report config
     report_xml: list[bytes] = field(default_factory=list)   # raw documents behind `report`
+    note: str = ""                      # remark for the agent, e.g. target was not selectable
 
 
 REPORT_DIR = "/tmp"                     # inside the container, outside the bind mount
@@ -91,18 +92,18 @@ class Sandbox:
             text += f"\n[Timeout after {timeout}s]"
         return ExecResult(code, text)
 
-    def run_tests(self, target: str = "", test: str | None = None,
-                  runner_name: str | None = None) -> ExecResult:
-        if target.startswith("-") or (test and test.startswith("-")):
-            raise SandboxError("target and test must not start with '-'") # argument injection
-        if test and not target:
-            raise SandboxError("`test` requires `target` (the file containing the test)")
+    def run_tests(self, target: str = "") -> ExecResult:
+        if target.startswith("-"):
+            raise SandboxError("target must not start with '-'")    # argument injection
         rel = self.policy.rel(target) if target else None
         if rel and not self.policy.read(rel).exists():
-            raise SandboxError(f"Not found: {target}")
+            raise SandboxError(f"Not found: {target}. `target` must be an existing file or "
+                               "directory; single tests cannot be selected.")
 
-        runner = self.runners.pick(runner_name, rel)
-        return self._run_runner(runner, lambda rf: self.runners.build_argv(runner, rel, test, rf))
+        runner, rel, note = self.runners.resolve(rel)
+        res = self._run_runner(runner, lambda rf: self.runners.build_argv(runner, rel, rf))
+        res.note = note
+        return res
 
     # ---------- Evaluation ----------
     def run_evaluation(self) -> ExecResult:

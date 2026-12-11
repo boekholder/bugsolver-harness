@@ -78,18 +78,15 @@ def build_tools(sb: Sandbox, test_limits: OutputLimits = OutputLimits()) -> list
         Include the correct indentation in `text`. Returns the edited region with line numbers."""
         return sb.files.insert_lines(path, after_line, text)
 
-    def run_tests(target: str = "", test: str | None = None, runner: str | None = None):
-        res = sb.run_tests(target=target, test=test, runner_name=runner)
-        return (render(res.exit_code, res.output, res.report, test_limits),
-                ToolOutcome("ok", tests=_test_stats(res)))
+    def run_tests(target: str = ""):
+        res = sb.run_tests(target)
+        out = render(res.exit_code, res.output, res.report, test_limits)
+        return (f"{res.note}\n{out}" if res.note else out, ToolOutcome("ok", tests=_test_stats(res)))
 
     run_tests.__doc__ = (
-            "Runs tests. `target`: optional file or directory path (relative to the repo root) "
-            "inside a runner's scope; omit to run the runner's full scope. "
-            "`test`: optional name of a single test inside the `target` file, where the runner "
-            "supports it (e.g. 'test_foo') "
-            "`runner`: optional runner name; chosen from the target path if omitted.\n"
-            "Available runners:\n" + sb.runners.describe()
+            "Runs tests and shows details of failing ones. `target`: optional test file or "
+            "directory (relative to the repo root); omit to run all default tests.\n"
+            "Test locations:\n" + sb.runners.describe()
     )
     run_tests_tool = _agent_tool(run_tests)
 

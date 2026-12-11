@@ -45,7 +45,6 @@ class TestRunnerConfig:
     description: str
     command: list[str]
     target_args: list[str] | None
-    test_args: list[str] | None
     timeout_s: int
     cwd: str
     scope: str

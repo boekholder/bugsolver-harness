@@ -31,12 +31,12 @@ FILES = {
 def make_repo(**overrides) -> RepoConfig:
     runner = TestRunnerConfig(
         name="unit", description="unit tests", command=["run-tests", "-q"],
-        target_args=["{target}"], test_args=["{target}::{test}"],
+        target_args=["{target}"],
         timeout_s=30, cwd=REPO_ID, scope="tests",
     )
     full = TestRunnerConfig(
         name="all", description="whole suite", command=["run-all"],
-        target_args=None, test_args=None, timeout_s=30, cwd=REPO_ID, scope=".",
+        target_args=None, timeout_s=30, cwd=REPO_ID, scope=".",
     )
     cfg = dict(
         id=REPO_ID, url="", default_branch="main",
@@ -79,7 +79,7 @@ def junit_runner(**report) -> TestRunnerConfig:
     """Runner with a JUnit report config (defaults: harness-managed report file)."""
     return TestRunnerConfig(
         name="junit", description="unit tests with report", command=["run-tests"],
-        target_args=["{target}"], test_args=None, timeout_s=30, cwd=REPO_ID, scope="tests",
+        target_args=["{target}"], timeout_s=30, cwd=REPO_ID, scope="tests",
         report=ReportConfig.from_dict({"args": ["--junit={report}"], **report}),
     )
 

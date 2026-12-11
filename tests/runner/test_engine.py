@@ -85,7 +85,7 @@ def make_engine(tmp_path, monkeypatch):
         patches[f"{name}_patch"].write_bytes(PATCH.format(f=f, a=a, b=b).encode())
 
     runner = TestRunnerConfig(name="unit", description="", command=["x"], target_args=None,
-                              test_args=None, timeout_s=1, cwd="demo", scope="tests")
+                              timeout_s=1, cwd="demo", scope="tests")
     repo = RepoConfig(id="demo", url=str(src), default_branch="main",
                       docker=DockerConfig("Dockerfile", ".", "demo:test"), test_runners=(runner,),
                       source_paths=("src",), test_paths=("tests",), editable_paths=("src", "tests"))

@@ -4,6 +4,8 @@ Tools never raise: errors come back as observation strings, so tests check the r
 and that the file system is unchanged after a rejected call."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from sandbox.docker_sandbox import ExecResult
@@ -210,7 +212,11 @@ class TestInsertLines:
 class TestRunTests:
     def test_description_lists_runners(self, tools):
         desc = tools["run_tests"].description
-        assert "- unit (default)" in desc and "- all " in desc
+        assert "- tests (default): unit tests\n" in desc
+        assert "- .: whole suite [always runs completely]" in desc
+
+    def test_target_is_the_only_parameter(self, tools):
+        assert list(tools["run_tests"].args) == ["target"]
 
     def test_default_runner_full_scope(self, tools, sandbox):
         assert call(tools, "run_tests") == "exit_code=0\n1 passed"
@@ -220,13 +226,31 @@ class TestRunTests:
         call(tools, "run_tests", target="tests/test_app.py")
         assert sandbox.exec.calls[-1][0] == ["run-tests", "-q", "tests/test_app.py"]
 
-    def test_single_test(self, tools, sandbox):
-        call(tools, "run_tests", target="tests/test_app.py", test="test_add")
-        assert sandbox.exec.calls[-1][0] == ["run-tests", "-q", "tests/test_app.py::test_add"]
+    @pytest.mark.parametrize("target", [".", "/workspace/demo"])
+    def test_repo_root_runs_everything(self, tools, sandbox, target):
+        assert call(tools, "run_tests", target=target) == "exit_code=0\n1 passed"
+        assert sandbox.exec.calls[-1][0] == ["run-tests", "-q"]
 
-    def test_explicit_runner(self, tools, sandbox):
-        call(tools, "run_tests", runner="all")
+    def test_runner_without_target_support_runs_full_scope(self, tools, sandbox):
+        out = call(tools, "run_tests", target="src/app.py")         # covered by '.' only
         assert sandbox.exec.calls[-1][0] == ["run-all"]
+        assert out == ("Note: 'src/app.py' cannot be run separately; ran all tests in '.' instead.\n"
+                       "exit_code=0\n1 passed")
+
+    def test_path_without_tests_runs_default(self, junit_sandbox):
+        sb = junit_sandbox(args=[])                                 # only runner covers 'tests'
+        sb.read_container_files = lambda _: {}
+        out = {t.name: t for t in build_tools(sb)}["run_tests"].invoke({"target": "src/app.py"})
+        assert sb.exec.calls[0][0] == ["run-tests"]
+        assert out.startswith("Note: 'src/app.py' is not a test location; ran all tests in 'tests'")
+
+    def test_scope_selects_runner(self, sandbox):
+        runner = sandbox.repo.default_runner
+        e2e = replace(runner, name="e2e", command=["run-e2e"], target_args=["--only={target}"],
+                      scope="src")
+        sandbox.runners.repo = replace(sandbox.repo, test_runners=(runner, e2e))
+        sandbox.run_tests("src/app.py")
+        assert sandbox.exec.calls[-1][0] == ["run-e2e", "--only=src/app.py"]
 
     def test_output_without_report_keeps_head_and_tail(self, tools, sandbox):
         sandbox.exec.result = ExecResult(1, "HEAD" + "x" * 5000 + "TAIL")
@@ -236,13 +260,9 @@ class TestRunTests:
 
     @pytest.mark.parametrize("args, msg", [
         ({"target": "-rf"}, "must not start with '-'"),
-        ({"target": "tests/test_app.py", "test": "--pdb"}, "must not start with '-'"),
-        ({"test": "test_add"}, "requires `target`"),
         ({"target": "tests/missing.py"}, "Not found"),
         ({"target": "secret/key.txt"}, "Reading not permitted"),
-        ({"target": "src/app.py"}, "No test runner covers"),
-        ({"target": "tests/test_app.py", "runner": "all"}, "always runs its full scope"),
-        ({"runner": "nope"}, "Unknown runner"),
+        ({"target": "tests/test_app.py::test_add"}, "single tests cannot be selected"),
     ])
     def test_rejected_without_exec(self, tools, sandbox, args, msg):
         out = call(tools, "run_tests", **args)

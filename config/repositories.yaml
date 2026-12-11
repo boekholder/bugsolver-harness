@@ -20,7 +20,6 @@ repositories:
         description: execute unit tests via pytest # short desc for agent
         command: ["python", "-m", "pytest", "-q"] # base command
         target_args: ["{target}"] # if runner supports target file/dir write specific cli syntax to address target
-        test_args: ["{target}::{test}"] # if runner supports executing single test write specific cli syntax to address test
         timeout_s: 120 # prevent infinite loops locks etc. in test code
         cwd: math-problems # relative to /workspace inside the container; enter full dir relative to project root to execute command!
         scope: tests # project folder the test runner applies to
