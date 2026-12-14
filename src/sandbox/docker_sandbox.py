@@ -109,9 +109,17 @@ class Sandbox:
     def run_evaluation(self) -> ExecResult:
         # F2P + P2P in one run
         ev = self.task.evaluation
-        runner = self.runners.get(ev.test_runner)
-        ids = [*ev.fail_to_pass_tests, *ev.pass_to_pass_tests]
+        return self.run_test_ids([*ev.fail_to_pass_tests, *ev.pass_to_pass_tests], ev.test_runner)
+
+    def run_test_ids(self, ids: list[str], runner_name: str | None = None) -> ExecResult:
+        """Runs the given test ids (task.yaml form). An empty list runs the whole scope."""
+        runner = self.runners.get(runner_name)
         return self._run_runner(runner, lambda rf: self.runners.build_ids_argv(runner, ids, rf))
+
+    def run_suite(self, runner_name: str | None = None) -> ExecResult:
+        """Runs the runner's whole scope, e.g. for task validation."""
+        runner = self.runners.get(runner_name)
+        return self._run_runner(runner, lambda rf: self.runners.build_argv(runner, None, rf))
 
     # ---------- Test reports (container) ----------
     def _run_runner(self, runner, build) -> ExecResult:

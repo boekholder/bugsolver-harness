@@ -3,9 +3,10 @@ import sys
 from pathlib import Path
 
 from agents.single_agent.single_agent import ReActAgent
-from repository.repo_config import load_repos
+from repository.repo_config import RepoConfig, load_repos
 from runner.engine import Engine
-from tasks.task import load_tasks
+from tasks.task import BenchmarkTask, load_tasks
+from tasks.validation import baseline_status
 
 import faulthandler; faulthandler.dump_traceback_later(120, repeat=True)
 
@@ -19,6 +20,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--repetitions must be at least 1")
     return args
 
+def warn_unvalidated(tasks: list[BenchmarkTask], repos: dict[str, RepoConfig]) -> None:
+    """Runs on unvalidated tasks work, but A2/B1 stay empty and a faulty task wastes the run."""
+    problems = [(t.id, status) for t in tasks
+                if (status := baseline_status(t, repos[t.repo_id])[0]) != "ok"]
+    if not problems:
+        return
+    print("WARNING: tasks without a current, valid baseline (A2/B1 will not be graded):", file=sys.stderr)
+    for task_id, status in problems:
+        print(f"  {task_id}: {status}", file=sys.stderr)
+    print("  -> python src/validate_tasks.py", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     selected_repos = args.repos
@@ -28,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parents[1]
     repos = load_repos(root / "config/repositories.yaml", selected_repos)
     tasks = load_tasks(repos, root)
+    warn_unvalidated(tasks, repos)
     engine = Engine(
         repos=repos,
         project_root=root,

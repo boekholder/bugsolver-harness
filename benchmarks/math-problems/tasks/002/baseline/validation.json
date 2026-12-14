@@ -1,0 +1,81 @@
+{
+  "task_id": "mp-sector-area",
+  "ok": true,
+  "validated_at": "2026-12-14T16:02:21+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 253,
+      "failed": 6
+    },
+    "base-gold": {
+      "passed": 259
+    },
+    "select-f2p": {
+      "passed": 6
+    },
+    "select-p2p": {
+      "passed": 4
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.test_geometry::test_sector_area_from_points_positive_angles[center0-edge0-180.0-0.5]",
+    "tests.test_geometry::test_sector_area_from_points_positive_angles[center1-edge1-90.0-0.25]",
+    "tests.test_geometry::test_sector_area_from_points_positive_angles[center2-edge2-360.0-1.0]",
+    "tests.test_geometry::test_sector_area_from_points_positive_angles[center3-edge3-45.0-0.125]",
+    "tests.test_geometry::test_sector_area_from_points_positive_angles[center4-edge4-720.0-2.0]",
+    "tests.test_geometry::test_sector_area_from_points_negative_angle"
+  ],
+  "pass_to_pass_ids": [
+    "tests.test_geometry::test_sector_area_from_points_zero_angle_is_zero",
+    "tests.test_geometry::test_sector_area_from_points_same_center_and_edge_gives_zero_area",
+    "tests.test_geometry::test_sector_area_from_points_edge_on_different_axes_same_radius",
+    "tests.test_geometry::test_sector_area_from_points_negative_radius_from_invalid_setup_raises"
+  ],
+  "inputs": {
+    "base_commit": "820c2e5c10af78b66e78e26eeffe0445432ff769",
+    "patches": {
+      "setup_patch": "912488e6b5b3a4a136eeb35375dbb4f5c7a7ca235bbd5bc3835a6f1c58d0e94c",
+      "test_patch": "2d4bb0e52ef34715beb5f8e34b07bfb8d619711a0e7efbcd2c4dad9710506b66",
+      "gold_patch": "13654359bcf7c1a5d63664751e60c10669e742249ce5318efd0cb632469ea99e"
+    },
+    "fail_to_pass_tests": [
+      "tests/test_geometry.py::test_sector_area_from_points_positive_angles",
+      "tests/test_geometry.py::test_sector_area_from_points_negative_angle"
+    ],
+    "pass_to_pass_tests": [
+      "tests/test_geometry.py::test_sector_area_from_points_zero_angle_is_zero",
+      "tests/test_geometry.py::test_sector_area_from_points_same_center_and_edge_gives_zero_area",
+      "tests/test_geometry.py::test_sector_area_from_points_edge_on_different_axes_same_radius",
+      "tests/test_geometry.py::test_sector_area_from_points_negative_radius_from_invalid_setup_raises"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 120,
+      "cwd": "math-problems",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-python312:latest"
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "task_id": "mp-path",
+  "ok": true,
+  "validated_at": "2026-12-14T16:02:28+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 278,
+      "failed": 9
+    },
+    "base-gold": {
+      "passed": 287
+    },
+    "select-f2p": {
+      "passed": 9
+    },
+    "select-p2p": {
+      "passed": 19
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.test_path_analysis::test_turn_angle_summary_full_reversal_is_180_degrees",
+    "tests.test_path_analysis::test_turn_angle_summary_obtuse_turns[100.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_obtuse_turns[120.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_obtuse_turns[135.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_obtuse_turns[150.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_obtuse_turns[179.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_reversal_with_float_rounding",
+    "tests.test_path_analysis::test_turn_angle_summary_statistics_with_obtuse_turns",
+    "tests.test_path_analysis::test_turn_angle_summary_back_and_forth_path"
+  ],
+  "pass_to_pass_ids": [
+    "tests.test_path_analysis::test_turn_angle_summary_is_translation_and_scale_invariant",
+    "tests.test_path_analysis::test_turn_angle_summary_reversed_path_has_reversed_angles",
+    "tests.test_path_analysis::test_turn_angle_summary_does_not_mutate_input",
+    "tests.test_path_analysis::test_turn_angle_summary_requires_at_least_three_points[points0]",
+    "tests.test_path_analysis::test_turn_angle_summary_requires_at_least_three_points[points1]",
+    "tests.test_path_analysis::test_turn_angle_summary_requires_at_least_three_points[points2]",
+    "tests.test_path_analysis::test_turn_angle_summary_rejects_zero_length_segment",
+    "tests.test_path_analysis::test_turn_angle_summary_straight_path_has_zero_angles",
+    "tests.test_path_analysis::test_turn_angle_summary_right_angle_turn",
+    "tests.test_path_analysis::test_turn_angle_summary_acute_turns[10.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_acute_turns[30.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_acute_turns[45.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_acute_turns[60.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_acute_turns[89.0]",
+    "tests.test_path_analysis::test_turn_angle_summary_left_and_right_turns_are_unsigned",
+    "tests.test_path_analysis::test_turn_angle_summary_collinear_float_points_do_not_raise",
+    "tests.test_path_analysis::test_turn_angle_summary_total_length",
+    "tests.test_path_analysis::test_turn_angle_summary_single_turn_has_zero_std_dev",
+    "tests.test_path_analysis::test_turn_angle_summary_sample_and_population_std_dev"
+  ],
+  "inputs": {
+    "base_commit": "5fd71d56094b92c0ef796f783bebd5b4dce51fe1",
+    "patches": {
+      "setup_patch": "3f06380892054a45438759eac8a25f6c97c55d35df778aaee640730e20a35300",
+      "test_patch": "1f5756a3f2b6a9375024192add63e1e5820195d6c0d60abc01dace3cf5753c36",
+      "gold_patch": "126b0ca899d9b59ade9ce18ad7e22db89421072fdddc7cfe4bdad35209ec30ea"
+    },
+    "fail_to_pass_tests": [
+      "tests/test_path_analysis.py::test_turn_angle_summary_full_reversal_is_180_degrees",
+      "tests/test_path_analysis.py::test_turn_angle_summary_obtuse_turns",
+      "tests/test_path_analysis.py::test_turn_angle_summary_reversal_with_float_rounding",
+      "tests/test_path_analysis.py::test_turn_angle_summary_statistics_with_obtuse_turns",
+      "tests/test_path_analysis.py::test_turn_angle_summary_back_and_forth_path"
+    ],
+    "pass_to_pass_tests": [
+      "tests/test_path_analysis.py::test_turn_angle_summary_is_translation_and_scale_invariant",
+      "tests/test_path_analysis.py::test_turn_angle_summary_reversed_path_has_reversed_angles",
+      "tests/test_path_analysis.py::test_turn_angle_summary_does_not_mutate_input",
+      "tests/test_path_analysis.py::test_turn_angle_summary_requires_at_least_three_points",
+      "tests/test_path_analysis.py::test_turn_angle_summary_rejects_zero_length_segment",
+      "tests/test_path_analysis.py::test_turn_angle_summary_straight_path_has_zero_angles",
+      "tests/test_path_analysis.py::test_turn_angle_summary_right_angle_turn",
+      "tests/test_path_analysis.py::test_turn_angle_summary_acute_turns",
+      "tests/test_path_analysis.py::test_turn_angle_summary_left_and_right_turns_are_unsigned",
+      "tests/test_path_analysis.py::test_turn_angle_summary_collinear_float_points_do_not_raise",
+      "tests/test_path_analysis.py::test_turn_angle_summary_total_length",
+      "tests/test_path_analysis.py::test_turn_angle_summary_single_turn_has_zero_std_dev",
+      "tests/test_path_analysis.py::test_turn_angle_summary_sample_and_population_std_dev"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 120,
+      "cwd": "math-problems",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-python312:latest"
+  }
+}

@@ -10,6 +10,7 @@ from evaluation.patch import FileDiff, parse_patch
 from evaluation.trace_view import TraceView
 from repository.repo_config import RepoConfig
 from tasks.task import BenchmarkTask
+from tasks.validation import load_baseline
 
 PATCHES = ("source", "test", "other")
 
@@ -17,13 +18,15 @@ PATCHES = ("source", "test", "other")
 @dataclass(frozen=True)
 class EvalBundle:
     """Run folder (see runner.run_dir.RunDir) + task + repo. Aborted runs lack parts of it:
-    record {} / events [] / patches None."""
+    record {} / events [] / patches None. `baseline`: validation.json of the task (see
+    tasks.validation), None if the task is not validated or its baseline is stale."""
     path: Path
     task: BenchmarkTask
     repo: RepoConfig
     record: dict
     events: list[dict]
     patches: dict[str, str] | None
+    baseline: dict | None = None
 
     @cached_property
     def trace(self) -> TraceView:
@@ -49,8 +52,9 @@ def load_bundle(path: Path, tasks: dict[str, BenchmarkTask], repos: dict[str, Re
     if task_id not in tasks:
         raise ValueError(f"{path}: unknown task {task_id!r}")
     task = tasks[task_id]
-    return EvalBundle(path, task, repos[task.repo_id], record, _read_trace(path / "trace.jsonl"),
-                      _read_patches(path / "patches"))
+    repo = repos[task.repo_id]
+    return EvalBundle(path, task, repo, record, _read_trace(path / "trace.jsonl"),
+                      _read_patches(path / "patches"), load_baseline(task, repo))
 
 
 def _read_trace(file: Path) -> list[dict]:

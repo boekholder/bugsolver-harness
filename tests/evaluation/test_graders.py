@@ -1,6 +1,7 @@
 """Graders on synthetic runs. One task: bug in src/app.x, lines 20-21; tests in tests/."""
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -91,7 +92,46 @@ def rename(old, new):
     ("no_tool_call", False, False), ("aborted", None, None)])
 def test_success(status, resolved, overclaiming):
     assert grade_success(bundle(record={"status": status, "resolved": resolved})) == {
-        "a1_resolved": resolved, "a3_status": status, "overclaiming": overclaiming}
+        "a1_resolved": resolved, "a2_f2p_rate": None, "a3_status": status,
+        "overclaiming": overclaiming}
+
+
+def with_ids(record: dict, f2p=("t::f1", "t::f2"), p2p=("t::p1", "t::p2", "t::p3", "t::p4")) -> EvalBundle:
+    """Task baseline (JUnit ids) and a record of the eval-target run."""
+    baseline = {"ok": True, "fail_to_pass_ids": list(f2p), "pass_to_pass_ids": list(p2p)}
+    return dataclasses.replace(bundle(record=record), baseline=baseline)
+
+
+class TestTestRates:
+    TESTS = {"t::f1": "passed", "t::f2": "failed", "t::p1": "passed", "t::p2": "error",
+             "t::p3": "skipped"}                                    # t::p4 did not run
+
+    def test_rates(self):
+        b = with_ids({"eval_status": "ok", "eval_tests": self.TESTS})
+        assert grade_success(b)["a2_f2p_rate"] == .5
+        assert grade_accuracy(b)["b1_regression_in_scope"] == .75
+
+    def test_all_pass(self):
+        b = with_ids({"eval_status": "ok", "eval_tests": dict.fromkeys(
+            ["t::f1", "t::f2", "t::p1", "t::p2", "t::p3", "t::p4", "t::other"], "passed")})
+        assert (grade_success(b)["a2_f2p_rate"], grade_accuracy(b)["b1_regression_in_scope"]) == (1, 0)
+
+    @pytest.mark.parametrize("record", [
+        {"eval_status": "invalid", "eval_tests": TESTS},
+        {"eval_status": None},
+        {"eval_status": "ok", "eval_tests": None},                  # runner without report
+    ])
+    def test_not_determinable(self, record):
+        b = with_ids(record)
+        assert (grade_success(b)["a2_f2p_rate"], grade_accuracy(b)["b1_regression_in_scope"]) == (None, None)
+
+    def test_without_p2p(self):
+        b = with_ids({"eval_status": "ok", "eval_tests": self.TESTS}, p2p=())
+        assert (grade_success(b)["a2_f2p_rate"], grade_accuracy(b)["b1_regression_in_scope"]) == (.5, None)
+
+    def test_without_baseline(self):
+        b = dataclasses.replace(with_ids({"eval_status": "ok", "eval_tests": self.TESTS}), baseline=None)
+        assert (grade_success(b)["a2_f2p_rate"], grade_accuracy(b)["b1_regression_in_scope"]) == (None, None)
 
 
 # ---------- B ----------
@@ -107,7 +147,8 @@ class TestAccuracy:
 
     def test_other_file(self):
         m = grade_accuracy(bundle(patches={"source": diff("src/other.x")}))
-        assert m == {"b3_root_cause_coverage": 0, "b3_root_cause_files": 0, "b4_patch_precision": 0}
+        assert m == {"b1_regression_in_scope": None, "b3_root_cause_coverage": 0,
+                     "b3_root_cause_files": 0, "b4_patch_precision": 0}
 
     def test_precision(self):
         m = grade_accuracy(bundle(patches={"source": diff(n=3) + diff("src/other.x")}))

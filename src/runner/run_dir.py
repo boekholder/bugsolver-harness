@@ -35,9 +35,14 @@ class RunDir:
             (d / f"{name}.diff").write_text(getattr(patches, name), encoding="utf-8", newline="")
 
     def write_test_run(self, name: str, result: ExecResult) -> None:
-        d = self.path / "eval"
-        d.mkdir(exist_ok=True)
-        (d / f"{name}.log").write_text(result.output, encoding="utf-8", newline="")
-        for i, xml in enumerate(result.report_xml):
-            suffix = f"-{i}" if len(result.report_xml) > 1 else ""
-            (d / f"{name}{suffix}.xml").write_bytes(xml)
+        write_test_run(self.path / "eval", name, result)
+
+
+def write_test_run(folder: Path, name: str, result: ExecResult, log: bool = True) -> None:
+    """<folder>/<name>.log (raw output, if `log`) and <name>[-i].xml (JUnit reports, if any)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if log:
+        (folder / f"{name}.log").write_text(result.output, encoding="utf-8", newline="")
+    for i, xml in enumerate(result.report_xml):
+        suffix = f"-{i}" if len(result.report_xml) > 1 else ""
+        (folder / f"{name}{suffix}.xml").write_bytes(xml)

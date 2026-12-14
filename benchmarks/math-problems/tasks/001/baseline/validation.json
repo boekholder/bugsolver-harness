@@ -1,0 +1,107 @@
+{
+  "task_id": "mp-isprime",
+  "ok": true,
+  "validated_at": "2026-12-14T16:02:15+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 248,
+      "failed": 1
+    },
+    "base-gold": {
+      "passed": 249
+    },
+    "select-f2p": {
+      "passed": 1
+    },
+    "select-p2p": {
+      "passed": 31
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.test_arithmetic::test_is_prime_returns_true_for_small_prime_numbers[3]"
+  ],
+  "pass_to_pass_ids": [
+    "tests.test_arithmetic::test_is_prime_returns_true_for_small_prime_numbers[2]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_numbers_smaller_or_equal_one[-100]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_numbers_smaller_or_equal_one[-7]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_numbers_smaller_or_equal_one[-1]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_numbers_smaller_or_equal_one[0]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_numbers_smaller_or_equal_one[1]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_even_numbers_greater_than_two[4]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_even_numbers_greater_than_two[6]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_even_numbers_greater_than_two[8]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_even_numbers_greater_than_two[10]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_even_numbers_greater_than_two[100]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_multiples_of_three[9]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_multiples_of_three[15]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_multiples_of_three[21]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_multiples_of_three[27]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_multiples_of_three[99]",
+    "tests.test_arithmetic::test_is_prime_returns_true_for_prime_numbers[5]",
+    "tests.test_arithmetic::test_is_prime_returns_true_for_prime_numbers[7]",
+    "tests.test_arithmetic::test_is_prime_returns_true_for_prime_numbers[11]",
+    "tests.test_arithmetic::test_is_prime_returns_true_for_prime_numbers[13]",
+    "tests.test_arithmetic::test_is_prime_returns_true_for_prime_numbers[17]",
+    "tests.test_arithmetic::test_is_prime_returns_true_for_prime_numbers[29]",
+    "tests.test_arithmetic::test_is_prime_returns_true_for_prime_numbers[97]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_odd_composite_numbers[25]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_odd_composite_numbers[49]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_odd_composite_numbers[121]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_odd_composite_numbers[169]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_odd_composite_numbers[289]",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_composite_number_with_factor_i_plus_two",
+    "tests.test_arithmetic::test_is_prime_returns_true_for_large_prime_number",
+    "tests.test_arithmetic::test_is_prime_returns_false_for_large_composite_number"
+  ],
+  "inputs": {
+    "base_commit": "f19496da56df859835ffc9313df1e6eef122680c",
+    "patches": {
+      "setup_patch": "47d769c3de9c7fb1528e72e78a303d16ccc81725b5fd6d966b704a9ec79a26ba",
+      "test_patch": "5eb3219b91de5ce567fdc21a70f536d54a5fde7a700bd9154711050ce68f365b",
+      "gold_patch": "bccd58052bd4b966e622f87ea30abe23719326d216c2c05b8635c75b241d9593"
+    },
+    "fail_to_pass_tests": [
+      "tests/test_arithmetic.py::test_is_prime_returns_true_for_small_prime_numbers[3]"
+    ],
+    "pass_to_pass_tests": [
+      "tests/test_arithmetic.py::test_is_prime_returns_true_for_small_prime_numbers[2]",
+      "tests/test_arithmetic.py::test_is_prime_returns_false_for_numbers_smaller_or_equal_one",
+      "tests/test_arithmetic.py::test_is_prime_returns_false_for_even_numbers_greater_than_two",
+      "tests/test_arithmetic.py::test_is_prime_returns_false_for_multiples_of_three",
+      "tests/test_arithmetic.py::test_is_prime_returns_true_for_prime_numbers",
+      "tests/test_arithmetic.py::test_is_prime_returns_false_for_odd_composite_numbers",
+      "tests/test_arithmetic.py::test_is_prime_returns_false_for_composite_number_with_factor_i_plus_two",
+      "tests/test_arithmetic.py::test_is_prime_returns_true_for_large_prime_number",
+      "tests/test_arithmetic.py::test_is_prime_returns_false_for_large_composite_number"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 120,
+      "cwd": "math-problems",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-python312:latest"
+  }
+}

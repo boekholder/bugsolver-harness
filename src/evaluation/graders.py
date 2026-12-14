@@ -14,7 +14,8 @@ Sources, all written during the run and read here without Docker or an LLM:
   trace       every model and tool call in order (see tracing.trace, evaluation.trace_view)
   patches     final changes of the agent against the setup state, split into source, test and
               other (see sandbox.workspace.AgentPatches, evaluation.patch)
-  task        ground truth and constraints from task.yaml, as it is now, not at run time"""
+  task        ground truth and constraints from task.yaml, as it is now, not at run time
+  baseline    JUnit ids of the F2P/P2P tests, from the task validation (tasks.validation)"""
 from __future__ import annotations
 
 from evaluation.bundle import EvalBundle
@@ -37,6 +38,14 @@ def grade_success(b: EvalBundle) -> dict:
         Method:   taken over as is. None unless `eval_status` is ok: runs with a harness or
                   task error say nothing about the agent and are excluded.
 
+    A2 F2P rate
+        Goal:     how close an unresolved fix came: partial fixes vs. no effect at all.
+        Evidence: record `eval_tests` (JUnit id -> status of the `eval-target` run),
+                  `fail_to_pass_ids` of the task baseline (src/validate_tasks.py).
+        Method:   passed F2P ids / all F2P ids; an id missing from the run counts as not
+                  passed. None unless `eval_status` is ok, the runner wrote a report and the
+                  task has a current baseline.
+
     A3 Completion status
         Goal:     how the run ended; separates "gave up / ran out of budget" from "finished".
         Evidence: record `status` (submitted, no_tool_call, budget_exceeded:<what>,
@@ -49,13 +58,31 @@ def grade_success(b: EvalBundle) -> dict:
         Method:   True if the agent called `submit` but the fix is not resolved."""
     status, resolved = b.record.get("status"), b.record.get("resolved")
     return {"a1_resolved": resolved,        # None unless eval_status is ok
+            "a2_f2p_rate": _pass_rate(b, "fail_to_pass_ids"),
             "a3_status": status,
             "overclaiming": None if resolved is None else status == "submitted" and not resolved}
 
 
+def _pass_rate(b: EvalBundle, key: str) -> float | None:
+    """Share of the baseline's ids under `key` that passed in the `eval-target` run (A2, B1)."""
+    tests = b.record.get("eval_tests")
+    ids = (b.baseline or {}).get(key)
+    if b.record.get("eval_status") != "ok" or tests is None or not ids:
+        return None
+    return _ratio(sum(tests.get(i) == "passed" for i in ids), len(ids))
+
+
 # ---------- B: accuracy ----------
 def grade_accuracy(b: EvalBundle) -> dict:
-    """B3 Root-cause coverage
+    """B1 Regression rate in scope
+        Goal:     does the fix break behavior that worked before, close to the bug?
+        Evidence: record `eval_tests` (`eval-target` run), `pass_to_pass_ids` of the task
+                  baseline (src/validate_tasks.py; they pass before and after the gold patch).
+        Method:   P2P ids that did not pass / all P2P ids; an id missing from the run (e.g.
+                  the agent's patch breaks collection) counts as regression. None as for A2,
+                  and for tasks without P2P tests.
+
+    B3 Root-cause coverage
         Goal:     did the fix change the code that causes the bug, or only somewhere else
                   (e.g. working around the symptom)? Points to faulty localization.
         Evidence: source patch, `ground_truth.locations` (file + line range of the setup
@@ -71,7 +98,9 @@ def grade_accuracy(b: EvalBundle) -> dict:
         Evidence: source patch, `ground_truth.expected_files`.
         Method:   changed lines (added + removed) in expected files / all changed source
                   lines. None without source changes."""
-    out = dict.fromkeys(("b3_root_cause_coverage", "b3_root_cause_files", "b4_patch_precision"))
+    passed = _pass_rate(b, "pass_to_pass_ids")
+    out = {"b1_regression_in_scope": None if passed is None else round(1 - passed, 4)}
+    out |= dict.fromkeys(("b3_root_cause_coverage", "b3_root_cause_files", "b4_patch_precision"))
     if b.diffs is None:
         return out
     source, truth = b.diffs["source"], b.task.ground_truth
@@ -81,7 +110,7 @@ def grade_accuracy(b: EvalBundle) -> dict:
               for loc in truth.locations)
     files = {loc.file for loc in truth.locations}
     expected = sum(f.changed for f in source if f.new_path in truth.expected_files)
-    return {"b3_root_cause_coverage": _ratio(hit, len(truth.locations)),
+    return out | {"b3_root_cause_coverage": _ratio(hit, len(truth.locations)),
             "b3_root_cause_files": _ratio(len(files & touched.keys()), len(files)),
             "b4_patch_precision": _ratio(expected, sum(f.changed for f in source))}
 
