@@ -34,6 +34,12 @@ COLLECTION_ERROR = report(2, collect="error")
 class FakeSandbox(Sandbox):
     evals: list = []                # results of run_evaluation; exceptions are raised
     seen: list = []                 # content of src/app.txt at evaluation time
+    suites: list = []               # results of run_suite, ALL_PASS when empty
+    repro: dict = {}                # content of src/app.txt -> result of run_test_paths
+    repro_seen: list = []           # (paths, src/app.txt, tests/t.txt) per run_test_paths
+
+    def _read(self, rel):
+        return (self.host_dir / rel).read_text().strip()
 
     def __enter__(self):
         return self
@@ -43,16 +49,28 @@ class FakeSandbox(Sandbox):
 
     def run_evaluation(self):
         FakeSandbox.seen.append((self.host_dir / "src/app.txt").read_text().strip())
-        r = FakeSandbox.evals.pop(0)
-        if isinstance(r, BaseException):
-            raise r
-        return r
+        return _result(FakeSandbox.evals.pop(0))
+
+    def run_suite(self, runner_name=None):
+        return _result(FakeSandbox.suites.pop(0) if FakeSandbox.suites else ALL_PASS)
+
+    def run_test_paths(self, rels):
+        app = self._read("src/app.txt")
+        FakeSandbox.repro_seen.append((rels, app, self._read("tests/t.txt")))
+        return _result(FakeSandbox.repro[app])
+
+
+def _result(r):
+    if isinstance(r, BaseException):
+        raise r
+    return r
 
 
 class FakeAgent:
-    """Records two events, edits a file through the tools, then ends as told."""
-    def __init__(self, end):
-        self.end = end
+    """Records two events, edits a file through the tools (and a test file with
+    `test_edit`), then ends as told."""
+    def __init__(self, end, test_edit=False):
+        self.end, self.test_edit = end, test_edit
 
     def describe(self):
         return {"agent": "fake"}
@@ -61,6 +79,9 @@ class FakeAgent:
         trace.model_call("main", trace.now(), tok_in=7, tok_out=3, n_tool_calls=1)
         {t.name: t for t in tools}["edit_file"].invoke(
             {"path": "src/app.txt", "old": "bug", "new": "agent"})
+        if self.test_edit:
+            {t.name: t for t in tools}["edit_file"].invoke(
+                {"path": "tests/t.txt", "old": "old", "new": "mine"})
         trace.tool_call("main", trace.now(), tool="edit_file", args={}, outcome="ok", obs="OK")
         if isinstance(self.end, BaseException):
             raise self.end
@@ -99,9 +120,12 @@ def make_engine(tmp_path, monkeypatch):
     monkeypatch.setitem(engine_globals, "DockerManager", lambda root: None)
     monkeypatch.setitem(engine_globals, "CallbackHandler", lambda: None)
 
-    def make(*evals, end="submitted", keep="never", factory=None):
+    def make(*evals, end="submitted", keep="never", factory=None, suites=(), repro=None,
+             test_edit=False):
         FakeSandbox.evals, FakeSandbox.seen = list(evals), []
-        e = Engine({"demo": repo}, tmp_path, tmp_path / "runs", factory or (lambda rep: FakeAgent(end)), keep=keep)
+        FakeSandbox.suites, FakeSandbox.repro, FakeSandbox.repro_seen = list(suites), repro or {}, []
+        factory = factory or (lambda rep: FakeAgent(end, test_edit))
+        e = Engine({"demo": repo}, tmp_path, tmp_path / "runs", factory, keep=keep)
         return e, task
     return make
 
@@ -123,8 +147,9 @@ def test_run_folder(make_engine):
     e, task = make_engine(ALL_PASS)
     rec = e.run_task(task)
     files = sorted(p.relative_to(run_dir(e)).as_posix() for p in run_dir(e).rglob("*") if p.is_file())
-    assert files == ["eval/eval-target.log", "eval/eval-target.xml", "patches/other.diff",
-                     "patches/source.diff", "patches/test.diff", "record.json", "trace.jsonl"]
+    assert files == ["eval/eval-full.log", "eval/eval-full.xml", "eval/eval-target.log",
+                     "eval/eval-target.xml", "patches/other.diff", "patches/source.diff",
+                     "patches/test.diff", "record.json", "trace.jsonl"]
     assert "+agent" in (run_dir(e) / "patches/source.diff").read_text()
     assert FakeSandbox.seen == ["agent"]                        # evaluated with the agent's patch
     assert stored(e) == rec
@@ -132,6 +157,45 @@ def test_run_folder(make_engine):
     assert (rec["status"], rec["summary"]) == ("submitted", "summary")
     assert (rec["eval_status"], rec["resolved"]) == ("ok", True)
     assert (rec["steps"], rec["tool_calls"], rec["input_tokens"], rec["output_tokens"]) == (1, 1, 7, 3)
+    # no test changes by the agent: nothing to reproduce
+    assert rec["extra_runs"] == {"eval-full": "ok", "repro-bug": "skipped", "repro-gold": "skipped"}
+
+
+class TestExtraRuns:
+    def test_eval_full_error_does_not_touch_the_evaluation(self, make_engine):
+        e, task = make_engine(ALL_PASS, suites=[RuntimeError("docker")])
+        rec = e.run_task(task)
+        assert (rec["eval_status"], rec["resolved"]) == ("ok", True)
+        assert rec["extra_runs"]["eval-full"] == "error: RuntimeError: docker"
+
+    def test_eval_full_runs_even_if_eval_target_fails(self, make_engine):
+        e, task = make_engine(RuntimeError("docker"))
+        rec = e.run_task(task)
+        assert rec["eval_status"] == "invalid" and rec["extra_runs"]["eval-full"] == "ok"
+        assert (run_dir(e) / "eval/eval-full.xml").exists()
+
+    def test_reproduction_runs_agent_tests_without_task_tests(self, make_engine):
+        e, task = make_engine(ALL_PASS, test_edit=True, repro={"bug": ONE_FAILS, "gold": ALL_PASS})
+        rec = e.run_task(task)
+        # agent tests (tests/t.txt = "mine") on the setup state, then with the gold patch
+        assert FakeSandbox.repro_seen == [(["tests/t.txt"], "bug", "mine"),
+                                          (["tests/t.txt"], "gold", "mine")]
+        assert rec["extra_runs"] == {"eval-full": "ok", "repro-bug": "ok", "repro-gold": "ok"}
+        assert (run_dir(e) / "eval/repro-bug.xml").read_bytes() == ONE_FAILS.report_xml[0]
+        assert (run_dir(e) / "eval/repro-gold.xml").read_bytes() == ALL_PASS.report_xml[0]
+        assert FakeSandbox.seen == ["agent"]            # evaluation without the agent's tests
+
+    def test_reproduction_error_is_recorded(self, make_engine):
+        e, task = make_engine(ALL_PASS, test_edit=True, repro={"bug": ONE_FAILS, "gold": OSError("x")})
+        rec = e.run_task(task)
+        assert rec["extra_runs"]["repro-bug"] == "ok"
+        assert rec["extra_runs"]["repro-gold"] == "error: OSError: x"
+        assert (rec["eval_status"], rec["resolved"]) == ("ok", True)
+
+    def test_reproduction_after_agent_error_is_skipped(self, make_engine):
+        e, task = make_engine(end=ConnectionError("llm gone"), test_edit=True)
+        rec = e.run_task(task)
+        assert "extra_runs" not in rec and FakeSandbox.repro_seen == []
 
 
 class TestAbort:

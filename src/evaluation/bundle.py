@@ -10,7 +10,8 @@ from evaluation.patch import FileDiff, parse_patch
 from evaluation.trace_view import TraceView
 from repository.repo_config import RepoConfig
 from tasks.task import BenchmarkTask
-from tasks.validation import load_baseline
+from sandbox.test_report import TestReport, load_junit_files
+from tasks.validation import baseline_dir, load_baseline
 
 PATCHES = ("source", "test", "other")
 
@@ -18,7 +19,7 @@ PATCHES = ("source", "test", "other")
 @dataclass(frozen=True)
 class EvalBundle:
     """Run folder (see runner.run_dir.RunDir) + task + repo. Aborted runs lack parts of it:
-    record {} / events [] / patches None. `baseline`: validation.json of the task (see
+    record {} / events [] / patches None / reports None. `baseline`: validation.json of the task (see
     tasks.validation), None if the task is not validated or its baseline is stale."""
     path: Path
     task: BenchmarkTask
@@ -31,6 +32,14 @@ class EvalBundle:
     @cached_property
     def trace(self) -> TraceView:
         return TraceView(self.events, self.repo)
+
+    def report(self, name: str) -> TestReport | None:
+        """JUnit report of a test run of this run (eval/<name>*.xml), None if there is none."""
+        return load_junit_files(self.path / "eval", name)
+
+    def baseline_report(self, name: str) -> TestReport | None:
+        """Report kept by the task validation (e.g. base-gold), None without current baseline."""
+        return load_junit_files(baseline_dir(self.task), name) if self.baseline else None
 
     @cached_property
     def diffs(self) -> dict[str, list[FileDiff]] | None:

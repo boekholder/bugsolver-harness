@@ -21,7 +21,7 @@ from sandbox.paths import PathPolicy
 from sandbox.repo_runners import RunnerCatalog
 from sandbox.test_report import MAX_REPORT_BYTES, TestReport, parse_junit
 
-__all__ = ["Sandbox", "SandboxError", "ExecResult", "DockerManager"]   # re-exports
+__all__ = ["Sandbox", "SandboxError", "ExecResult", "DockerManager", "merge_results"]   # re-exports
 
 
 @dataclass
@@ -31,6 +31,19 @@ class ExecResult:
     report: TestReport | None = None    # None: runner has no report config
     report_xml: list[bytes] = field(default_factory=list)   # raw documents behind `report`
     note: str = ""                      # remark for the agent, e.g. target was not selectable
+
+
+def merge_results(results: list[ExecResult]) -> ExecResult:
+    """One result for several runner calls: first non-zero exit code, all reports. The report
+    is None if any runner has no report config."""
+    if len(results) == 1:
+        return results[0]
+    reports = [r.report for r in results]
+    return ExecResult(
+        exit_code=next((r.exit_code for r in results if r.exit_code != 0), 0),
+        output="\n".join(r.output for r in results),
+        report=None if None in reports else TestReport([c for rep in reports for c in rep.cases]),
+        report_xml=[x for r in results for x in r.report_xml])
 
 
 REPORT_DIR = "/tmp"                     # inside the container, outside the bind mount
@@ -115,6 +128,22 @@ class Sandbox:
         """Runs the given test ids (task.yaml form). An empty list runs the whole scope."""
         runner = self.runners.get(runner_name)
         return self._run_runner(runner, lambda rf: self.runners.build_ids_argv(runner, ids, rf))
+
+    def run_test_paths(self, rels: list[str]) -> ExecResult:
+        """Runs test files or folders (repo-relative), e.g. the agent's own tests. Paths are
+        assigned to runners as for run_tests; a path its runner cannot select runs that
+        runner's whole scope. The results of several runners are merged."""
+        groups: dict[str, tuple] = {}             # runner name -> (runner, targets | None = all)
+        for rel in rels:
+            runner, target, _ = self.runners.resolve(rel)
+            _, targets = groups.setdefault(runner.name, (runner, []))
+            if target is None:
+                groups[runner.name] = (runner, None)
+            elif targets is not None:
+                targets.append(target)
+        return merge_results([
+            self._run_runner(r, lambda rf, r=r, t=t: self.runners.build_paths_argv(r, t or [], rf))
+            for r, t in groups.values()])
 
     def run_suite(self, runner_name: str | None = None) -> ExecResult:
         """Runs the runner's whole scope, e.g. for task validation."""

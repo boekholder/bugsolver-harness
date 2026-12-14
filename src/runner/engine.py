@@ -9,6 +9,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.runnables import RunnableConfig
 
 from agents.single_agent.single_agent import ReActAgent
+from evaluation.patch import parse_patch
 from repository.repo_config import RepoConfig
 from runner.run_dir import RunDir
 from sandbox.docker_sandbox import DockerManager, ExecResult, Sandbox
@@ -46,6 +47,15 @@ def _incomplete(ev: ExecResult, n_expected: int) -> bool:
     return ev.exit_code != 0 and not ev.report.problems     # failed outside of any test
 
 
+def _error(e: Exception) -> str:
+    return f"error: {type(e).__name__}: {e}"
+
+
+def _run_status(result: ExecResult | Exception) -> str:
+    """Status of an extra test run in the record: ok (ran, whatever its result) | error: ..."""
+    return _error(result) if isinstance(result, Exception) else "ok"
+
+
 class Engine:
     """Results go to <run_root>/<run_id>/<task>/<repetition>/ (see RunDir), plus all records
     in <run_root>/<run_id>/results.jsonl."""
@@ -68,7 +78,9 @@ class Engine:
         """Runs and evaluates one task. Fields of the record:
         status:      how the agent ended (AgentResult.status), or error | aborted
         eval_status: ok | invalid (harness or task error) | None (not evaluated)
-        resolved:    True | False, None unless eval_status is ok"""
+        resolved:    True | False, None unless eval_status is ok
+        extra_runs:  test runs for the graders only (eval-full, repro-bug, repro-gold) ->
+                     ok | skipped (no agent tests) | not run | error: <message>"""
         repo = self.repos[task.repo_id]
         agent = self.agent_factory(repetition)
         run = RunDir(self.run_path / task.id / f"{repetition:02d}")
@@ -133,17 +145,30 @@ class Engine:
             patches = ws.get_agent_patches()
             run.write_patches(patches)
 
+            extra = {"eval-full": "not run"}    # status of the test runs for the graders only
             try:
-                record |= self._evaluate(task, repo, source, patches, run)
+                record |= self._evaluate(task, repo, source, patches, run, extra)
             except Exception as e:              # harness error: says nothing about the agent
                 record |= {"eval_status": "invalid", "eval_error": f"{type(e).__name__}: {e}"}
+            record["extra_runs"] = extra | self._reproduce(task, repo, source, patches.test, run)
             ws.failed = not record["resolved"]
 
     # ---------- Evaluation ----------
     def _evaluate(self, task: BenchmarkTask, repo: RepoConfig, source: Path,
-                  patches: AgentPatches, run: RunDir) -> dict:
-        ev = self._run_eval(task, repo, source, run, "eval-target",
-                            lambda ws: ws.apply_patch(patches.source, "agent_source"))
+                  patches: AgentPatches, run: RunDir, extra: dict[str, str]) -> dict:
+        """eval-target (F2P + P2P, decides `resolved`) and eval-full (whole suite, same state:
+        out-of-scope regressions) in one workspace and container. The status of eval-full
+        goes to `extra`."""
+        def prepare(ws: Workspace) -> None:
+            ws.apply_patch(patches.source, "agent_source")
+            ws.apply_task_tests()
+        runs = self._test_runs(task, repo, source, run, "eval-target", prepare, {
+            "eval-target": lambda sb: sb.run_evaluation(),
+            "eval-full": lambda sb: sb.run_suite(task.evaluation.test_runner)})
+        extra["eval-full"] = _run_status(runs["eval-full"])
+        ev = runs["eval-target"]
+        if isinstance(ev, Exception):
+            raise ev
         incomplete = _incomplete(ev, self._n_eval_tests(task))
         result = {"eval_output": render(ev.exit_code, ev.output, ev.report, _EVAL_LIMITS),
                   "eval_tests": {c.id: c.status for c in ev.report.cases} if ev.report else None}
@@ -156,27 +181,65 @@ class Engine:
 
     def _gold_passes(self, task: BenchmarkTask, repo: RepoConfig, source: Path, run: RunDir) -> bool:
         if task.id not in self._gold_ok:
-            ev = self._run_eval(task, repo, source, run, "gold-control", lambda ws: ws.apply_gold())
+            def prepare(ws: Workspace) -> None:
+                ws.apply_gold()
+                ws.apply_task_tests()
+            ev = self._test_runs(task, repo, source, run, "gold-control", prepare,
+                                 {"gold-control": lambda sb: sb.run_evaluation()})["gold-control"]
+            if isinstance(ev, Exception):
+                raise ev
             self._gold_ok[task.id] = (ev.exit_code == 0
                                       and not _incomplete(ev, self._n_eval_tests(task)))
         return self._gold_ok[task.id]
+
+    def _reproduce(self, task: BenchmarkTask, repo: RepoConfig, source: Path, test_patch: str,
+                   run: RunDir) -> dict[str, str]:
+        """The agent's own tests (its test patch, without the task's tests) on the setup state
+        (repro-bug: should fail) and with the gold patch (repro-gold: should pass). Only the
+        test files the agent added or changed run. Returns the status of both runs."""
+        files = [f.new_path for f in parse_patch(test_patch) if f.status != "D"]
+        if not files:
+            return {"repro-bug": "skipped", "repro-gold": "skipped"}
+        out = {}
+        for name, gold in (("repro-bug", False), ("repro-gold", True)):
+            def prepare(ws: Workspace, gold=gold) -> None:
+                if gold:
+                    ws.apply_gold()
+                ws.apply_patch(test_patch, "agent_test")
+            try:
+                res = self._test_runs(task, repo, source, run, name, prepare,
+                                      {name: lambda sb: sb.run_test_paths(files)}, expect_pass=False)
+                out[name] = _run_status(res[name])
+            except Exception as e:      # e.g. the agent's tests do not apply on the gold state
+                out[name] = _error(e)
+        return out
 
     @staticmethod
     def _n_eval_tests(task: BenchmarkTask) -> int:
         return len({*task.evaluation.fail_to_pass_tests, *task.evaluation.pass_to_pass_tests})
 
-    def _run_eval(self, task: BenchmarkTask, repo: RepoConfig, source: Path, run: RunDir,
-                  name: str, apply_fix: Callable[[Workspace], None]) -> ExecResult:
-        """Evaluation in a fresh workspace + container:
-        setup state + fix + task test patch -> F2P + P2P"""
-        with Workspace(repo, task, run.workspace / name, source, keep=self.keep) as ws:
-            apply_fix(ws)
-            ws.apply_task_tests()
+    def _test_runs(self, task: BenchmarkTask, repo: RepoConfig, source: Path, run: RunDir,
+                   ws_name: str, prepare: Callable[[Workspace], None],
+                   runs: dict[str, Callable[[Sandbox], ExecResult]],
+                   expect_pass: bool = True) -> dict[str, ExecResult | Exception]:
+        """Fresh workspace (setup state + `prepare`) and container, then `runs` in order; each
+        result goes to eval/<name>.*. A failing run does not stop the others: its exception
+        takes the place of the result. Errors while preparing propagate. With `expect_pass`,
+        a non-zero exit code counts as failure for the KeepPolicy."""
+        out: dict[str, ExecResult | Exception] = {}
+        with Workspace(repo, task, run.workspace / ws_name, source, keep=self.keep) as ws:
+            prepare(ws)
             with Sandbox(self.docker, repo, task, ws.path, ws.git_dir) as sb:
-                ev = sb.run_evaluation()
-            run.write_test_run(name, ev)
-            ws.failed = ev.exit_code != 0
-        return ev
+                for name, fn in runs.items():
+                    try:
+                        out[name] = fn(sb)
+                    except Exception as e:
+                        out[name] = e
+                        continue
+                    run.write_test_run(name, out[name])
+            ws.failed = any(isinstance(r, Exception) or (expect_pass and r.exit_code != 0)
+                            for r in out.values())
+        return out
 
     def run_all(self, tasks: list[BenchmarkTask], repetitions: int = 1) -> list[dict]:
         out_file = self.run_path / "results.jsonl"

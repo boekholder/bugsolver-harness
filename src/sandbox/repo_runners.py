@@ -102,11 +102,16 @@ class RunnerCatalog:
 
     def build_argv(self, runner, rel_target: str | None = None,
                    report_file: str | None = None) -> list[str]:
+        return self.build_paths_argv(runner, [rel_target] if rel_target else [], report_file)
+
+    def build_paths_argv(self, runner, rel_targets: list[str],
+                         report_file: str | None = None) -> list[str]:
+        """Repo-relative targets the runner can select (see resolve); none: whole scope."""
         argv = _command(runner, report_file)
-        if not rel_target:
-            return argv
-        arg = posixpath.relpath(rel_target, self.cwd_in_repo(runner))
-        return argv + [_expand(t, arg) for t in runner.target_args]
+        for rel in rel_targets:
+            arg = posixpath.relpath(rel, self.cwd_in_repo(runner))
+            argv += [_expand(t, arg) for t in runner.target_args]
+        return argv
 
     def build_ids_argv(self, runner, test_ids: list[str], report_file: str | None = None) -> list[str]:
         """For evaluation: test ids come from the task and are passed through the same template.

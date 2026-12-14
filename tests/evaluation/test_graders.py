@@ -10,7 +10,8 @@ import pytest
 import grade as grade_cli
 from evaluation.bundle import EvalBundle, find_runs, load_bundle
 from evaluation.graders import (grade, grade_accuracy, grade_behavior, grade_constraints,
-                                grade_resources, grade_scope, grade_success, grade_workflow)
+                                grade_reproduction, grade_resources, grade_scope, grade_success,
+                                grade_workflow)
 from repository.repo_config import DockerConfig, RepoConfig, load_repos
 from tasks.task import BenchmarkTask
 
@@ -147,7 +148,8 @@ class TestAccuracy:
 
     def test_other_file(self):
         m = grade_accuracy(bundle(patches={"source": diff("src/other.x")}))
-        assert m == {"b1_regression_in_scope": None, "b3_root_cause_coverage": 0,
+        assert m == {"b1_regression_in_scope": None, "b2_regression_out_of_scope": None,
+                     "b2_regressions": None, "b3_root_cause_coverage": 0,
                      "b3_root_cause_files": 0, "b4_patch_precision": 0}
 
     def test_precision(self):
@@ -157,6 +159,62 @@ class TestAccuracy:
     def test_no_change(self):
         m = grade_accuracy(bundle(patches={}))
         assert (m["b3_root_cause_coverage"], m["b4_patch_precision"]) == (0, None)
+
+
+def junit(**cases: str) -> str:
+    body = "".join(f"<testcase classname='t' name='{n}'>{'' if s == 'passed' else f'<{s}/>'}</testcase>"
+                   for n, s in cases.items())
+    return f"<testsuite>{body}</testsuite>"
+
+
+def with_reports(tmp_path, record: dict, reports: dict[str, dict], base_gold: dict | None = None) -> EvalBundle:
+    """Bundle in tmp_path with eval/<name>.xml per report (name -> {test: status}) and, with
+    `base_gold`, a current task baseline whose base-gold.xml holds these cases."""
+    run = tmp_path / "run"
+    (run / "eval").mkdir(parents=True)
+    for name, cases in reports.items():
+        (run / "eval" / f"{name}.xml").write_text(junit(**cases))
+    task = make_task().model_copy(update={"task_dir": tmp_path / "task"})
+    b = dataclasses.replace(with_ids(record, f2p=("t::f",), p2p=("t::p",)), path=run, task=task)
+    if base_gold is None:
+        return dataclasses.replace(b, baseline=None)
+    (tmp_path / "task/baseline").mkdir(parents=True)
+    (tmp_path / "task/baseline/base-gold.xml").write_text(junit(**base_gold))
+    return b
+
+
+class TestOutOfScope:
+    GOLD = {"f": "passed", "p": "passed", "o1": "passed", "o2": "passed", "o3": "passed",
+            "o4": "passed", "flaky": "failure"}
+    OK = {"eval_status": "ok", "extra_runs": {"eval-full": "ok"}}
+
+    def b2(self, b):
+        m = grade_accuracy(b)
+        return m["b2_regression_out_of_scope"], m["b2_regressions"]
+
+    def test_rate(self, tmp_path):
+        # F2P/P2P and tests failing in base-gold do not count; a missing test is a regression
+        full = {"f": "failure", "p": "failure", "o1": "passed", "o2": "failure", "o3": "error",
+                "flaky": "failure"}
+        assert self.b2(with_reports(tmp_path, self.OK, {"eval-full": full}, self.GOLD)) == (.75, 3)
+
+    def test_no_regression(self, tmp_path):
+        b = with_reports(tmp_path, self.OK, {"eval-full": self.GOLD}, self.GOLD)
+        assert self.b2(b) == (0, 0)
+
+    def test_no_report_counts_all(self, tmp_path):
+        assert self.b2(with_reports(tmp_path, self.OK, {}, self.GOLD)) == (1, 4)
+
+    @pytest.mark.parametrize("record, base_gold", [
+        (OK | {"eval_status": "invalid"}, GOLD),
+        ({"eval_status": "ok"}, GOLD),                                   # run before step 4
+        ({"eval_status": "ok", "extra_runs": {"eval-full": "error: x"}}, GOLD),
+        (OK, None),                                                      # no current baseline
+        (OK, {"f": "passed", "p": "passed"}),                            # no other tests
+    ])
+    def test_not_determinable(self, tmp_path, record, base_gold):
+        b = with_reports(tmp_path, record, {"eval-full": self.GOLD}, base_gold)
+        assert self.b2(b) == (None, None)
 
 
 # ---------- C1 / C2 ----------
@@ -276,6 +334,40 @@ class TestWorkflow:
         repo = RepoConfig("demo", "", "main", REPO.docker, (), source_paths=("src",), test_paths=("src/test",))
         b = EvalBundle(b.path, b.task, repo, {}, b.events, None)
         assert grade_workflow(b)["c3_workflow_rate"] == 1
+
+
+# ---------- C4 ----------
+class TestReproduction:
+    RUNS = {"extra_runs": {"repro-bug": "ok", "repro-gold": "ok"}}
+
+    def c4(self, tmp_path, bug, gold, record=RUNS):
+        reports = {k: v for k, v in (("repro-bug", bug), ("repro-gold", gold)) if v is not None}
+        m = grade_reproduction(with_reports(tmp_path, record, reports))
+        return m["c4_reproduction"], m["c4_reproducing"], m["c4_fail_on_gold"]
+
+    def test_valid(self, tmp_path):
+        bug = {"old": "passed", "new": "failure", "new2": "failure"}
+        gold = {"old": "passed", "new": "passed", "new2": "failure"}
+        assert self.c4(tmp_path, bug, gold) == ("valid", 1, 1)
+
+    @pytest.mark.parametrize("bug, gold, fail_on_gold", [
+        ({"new": "passed"}, {"new": "passed"}, 0),          # does not hit the bug
+        ({"new": "failure"}, {"new": "failure"}, 1),        # wrong expectation
+        ({"new": "error"}, {"new": "passed"}, 0),           # error, not failed: as in W2
+        (None, {"new": "passed"}, 0),                       # no report: nothing ran
+    ])
+    def test_invalid(self, tmp_path, bug, gold, fail_on_gold):
+        assert self.c4(tmp_path, bug, gold) == ("invalid", 0, fail_on_gold)
+
+    def test_absent(self, tmp_path):
+        record = {"extra_runs": {"repro-bug": "skipped", "repro-gold": "skipped"}}
+        assert self.c4(tmp_path, None, None, record) == ("absent", None, None)
+
+    @pytest.mark.parametrize("record", [
+        {}, {"extra_runs": {"eval-full": "ok"}},
+        {"extra_runs": {"repro-bug": "ok", "repro-gold": "error: x"}}])
+    def test_not_determinable(self, tmp_path, record):
+        assert self.c4(tmp_path, {"new": "failure"}, {"new": "passed"}, record) == (None, None, None)
 
 
 # ---------- D ----------

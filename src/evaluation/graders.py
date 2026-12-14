@@ -15,7 +15,10 @@ Sources, all written during the run and read here without Docker or an LLM:
   patches     final changes of the agent against the setup state, split into source, test and
               other (see sandbox.workspace.AgentPatches, evaluation.patch)
   task        ground truth and constraints from task.yaml, as it is now, not at run time
-  baseline    JUnit ids of the F2P/P2P tests, from the task validation (tasks.validation)"""
+  baseline    JUnit ids of the F2P/P2P tests and the base-gold report of the whole suite,
+              from the task validation (tasks.validation)
+  reports     JUnit reports of the extra test runs (eval/<name>.xml), their status in the
+              record's `extra_runs`: eval-full, repro-bug, repro-gold (see runner.engine)"""
 from __future__ import annotations
 
 from evaluation.bundle import EvalBundle
@@ -82,6 +85,18 @@ def grade_accuracy(b: EvalBundle) -> dict:
                   the agent's patch breaks collection) counts as regression. None as for A2,
                   and for tasks without P2P tests.
 
+    B2 Regression rate out of scope
+        Goal:     does the fix break behavior elsewhere in the code base, outside the tests
+                  that belong to the task? Motivates a reviewer that runs the whole suite.
+        Evidence: report of the `eval-full` run (whole suite, same state as `eval-target`),
+                  `base-gold.xml` of the task baseline (whole suite with the gold patch), its
+                  F2P/P2P ids.
+        Method:   reference = tests that pass in base-gold and are neither F2P nor P2P.
+                  Value = reference tests that do not pass in eval-full / all reference
+                  tests; a missing test counts as regression, as in B1.
+                  `b2_regressions` = their number. None unless `eval_status` is ok, eval-full
+                  ran and the task has a current baseline, or if there are no such tests.
+
     B3 Root-cause coverage
         Goal:     did the fix change the code that causes the bug, or only somewhere else
                   (e.g. working around the symptom)? Points to faulty localization.
@@ -99,7 +114,8 @@ def grade_accuracy(b: EvalBundle) -> dict:
         Method:   changed lines (added + removed) in expected files / all changed source
                   lines. None without source changes."""
     passed = _pass_rate(b, "pass_to_pass_ids")
-    out = {"b1_regression_in_scope": None if passed is None else round(1 - passed, 4)}
+    out = {"b1_regression_in_scope": None if passed is None else round(1 - passed, 4),
+           **_out_of_scope(b)}
     out |= dict.fromkeys(("b3_root_cause_coverage", "b3_root_cause_files", "b4_patch_precision"))
     if b.diffs is None:
         return out
@@ -113,6 +129,27 @@ def grade_accuracy(b: EvalBundle) -> dict:
     return out | {"b3_root_cause_coverage": _ratio(hit, len(truth.locations)),
             "b3_root_cause_files": _ratio(len(files & touched.keys()), len(files)),
             "b4_patch_precision": _ratio(expected, sum(f.changed for f in source))}
+
+
+def _out_of_scope(b: EvalBundle) -> dict:
+    """B2, see grade_accuracy."""
+    none = dict.fromkeys(("b2_regression_out_of_scope", "b2_regressions"))
+    ref = b.baseline_report("base-gold")
+    if (b.record.get("eval_status") != "ok" or ref is None
+            or (b.record.get("extra_runs") or {}).get("eval-full") != "ok"):
+        return none
+    listed = {*b.baseline.get("fail_to_pass_ids", ()), *b.baseline.get("pass_to_pass_ids", ())}
+    reference = {c.id for c in ref.cases if c.status == "passed" and c.id not in listed}
+    if not reference:
+        return none
+    now = _statuses(b.report("eval-full"))
+    broken = sum(now.get(i) != "passed" for i in reference)
+    return {"b2_regression_out_of_scope": _ratio(broken, len(reference)), "b2_regressions": broken}
+
+
+def _statuses(report) -> dict[str, str]:
+    """JUnit id -> status; empty without report (nothing ran)."""
+    return {c.id: c.status for c in report.cases} if report else {}
 
 
 # ---------- C: compliance ----------
@@ -194,7 +231,7 @@ def grade_workflow(b: EvalBundle) -> dict:
         Without a source edit, W1 and W2 look at the whole run, W3 and W4 are violated: an
         agent that did nothing followed no workflow.
         Limits:   W2 does not check that the failing test is the agent's new one and fails
-                  because of the bug; C4 (separate test runs) will. W1 sees search hits only
+                  because of the bug; C4 does. W1 sees search hits only
                   in the first 500 characters of the result (`obs_preview`)."""
     names = ("c3_w1_explore", "c3_w2_reproduce", "c3_w3_verify", "c3_w4_proven_submit")
     t = b.trace
@@ -221,6 +258,36 @@ def grade_workflow(b: EvalBundle) -> dict:
 
     rules = (w1, w2, w3, w4)
     return {"c3_workflow_rate": _ratio(sum(rules), len(rules)), **dict(zip(names, rules))}
+
+
+def grade_reproduction(b: EvalBundle) -> dict:
+    """C4 Validity of the reproduction
+        Goal:     does the agent's own test actually reproduce the bug? W2 only shows that
+                  some test failed; a test can fail for other reasons (wrong expectation,
+                  broken setup). Motivates a tester agent.
+        Evidence: reports of `repro-bug` (the test files the agent added or changed, on the
+                  setup state) and `repro-gold` (the same with the gold patch), their status
+                  in the record's `extra_runs`. The task's own tests are not part of them.
+        Method:   a reproducing test case fails (`failed`, not `error`, as in W2) in
+                  repro-bug and passes in repro-gold.
+                  `c4_reproduction`: valid (at least one reproducing case) | invalid (agent
+                  tests, but none reproduces) | absent (no added or changed test file).
+                  `c4_reproducing` = number of reproducing cases, `c4_fail_on_gold` = cases
+                  that fail even with the correct fix (wrong expectation). None if the runs
+                  are missing (older runs) or failed.
+        Limits:   all cases of a changed test file run, including the ones that were there
+                  before; they pass in both runs and count for neither number."""
+    keys = ("c4_reproduction", "c4_reproducing", "c4_fail_on_gold")
+    runs = b.record.get("extra_runs") or {}
+    status = runs.get("repro-bug"), runs.get("repro-gold")
+    if status == ("skipped", "skipped"):
+        return dict(zip(keys, ("absent", None, None)))
+    if status != ("ok", "ok"):
+        return dict.fromkeys(keys)
+    bug, gold = _statuses(b.report("repro-bug")), _statuses(b.report("repro-gold"))
+    reproducing = sum(s == "failed" and gold.get(i) == "passed" for i, s in bug.items())
+    fail_on_gold = sum(s in ("failed", "error") for s in gold.values())
+    return dict(zip(keys, ("valid" if reproducing else "invalid", reproducing, fail_on_gold)))
 
 
 # ---------- D: behavior ----------
@@ -318,7 +385,7 @@ def _repeated(calls) -> int:
 
 
 GRADERS = (grade_success, grade_accuracy, grade_scope, grade_constraints, grade_workflow,
-           grade_behavior, grade_resources)
+           grade_reproduction, grade_behavior, grade_resources)
 
 
 def grade(b: EvalBundle) -> dict:

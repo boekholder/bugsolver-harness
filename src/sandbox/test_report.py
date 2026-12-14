@@ -8,6 +8,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Iterable, Literal
 
 # Parsed on the host, but written by code the agent controls: bound the input size.
@@ -89,6 +90,14 @@ def parse_junit(documents: Iterable[bytes | str]) -> TestReport:
             continue
         report.cases.extend(_case(el) for el in root.iter("testcase"))
     return report
+
+
+def load_junit_files(folder: Path, name: str) -> TestReport | None:
+    """Report of a stored test run: <folder>/<name>.xml or <name>-<i>.xml (as written by
+    runner.run_dir.write_test_run). None if there is no such file."""
+    files = [folder / f"{name}.xml", *sorted(folder.glob(f"{name}-[0-9]*.xml"))]
+    docs = [f.read_bytes() for f in files if f.is_file()]
+    return parse_junit(docs) if docs else None
 
 
 # ---------- rendering ----------
