@@ -41,10 +41,11 @@ class AgentResult:
 class ReActAgent:
     ROLE = "main"               # `agent` field of the trace events
 
-    def __init__(self, profile: str | None = None, seed_offset: int = 0):
-        """`seed_offset` varies the profile's seed between repetitions."""
+    def __init__(self, profile: str | None = None, seed_offset: int = 0, seed: int | None = None):
+        """`seed` replaces the profile's seed, `seed_offset` varies it between repetitions."""
         p = load_profile(profile)
-        self.profile = p if p.seed is None else replace(p, seed=p.seed + seed_offset)
+        base = p.seed if seed is None else seed
+        self.profile = p if base is None else replace(p, seed=base + seed_offset)
         self.llm = get_llm(self.profile)
 
     def describe(self) -> dict:

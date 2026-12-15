@@ -190,3 +190,10 @@ def test_seed_offset(monkeypatch):
     agents = [ReActAgent("qwen_mac", seed_offset=i) for i in range(3)]
     assert [a.describe()["seed"] for a in agents] == [42, 43, 44]
     assert agents[0].describe()["prompt"] == "strict"
+
+
+def test_seed_replaces_the_profile_seed(monkeypatch):
+    monkeypatch.setenv("MAC_BASE_URL", "http://localhost:1")
+    monkeypatch.setenv("MAC_API_KEY", "x")
+    assert [ReActAgent("qwen_mac", seed_offset=i, seed=100).describe()["seed"] for i in range(2)] == [100, 101]
+    assert ReActAgent("qwen_mac", seed=0).describe()["seed"] == 0       # 0 is a seed, not "unset"

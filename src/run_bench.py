@@ -15,6 +15,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--repos", nargs="+", help="repository ids for benchmarks", required=False)
     parser.add_argument("--profile", default=None,  help="inference provider profile", required=False)
     parser.add_argument("--repetitions", type=int, default=1, help="runs per task, each with its own seed")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="base seed instead of the profile's; repetition r uses seed + r - 1. "
+                             "Give every bench call its own range, or runs repeat exactly")
     args = parser.parse_args(argv)
     if args.repetitions < 1:
         parser.error("--repetitions must be at least 1")
@@ -47,7 +50,8 @@ def main(argv: list[str] | None = None) -> int:
         project_root=root,
         run_root=root / "runs",
         run_name="react",
-        agent_factory=lambda repetition: ReActAgent(selected_profile, seed_offset=repetition - 1))
+        agent_factory=lambda repetition: ReActAgent(selected_profile, seed_offset=repetition - 1,
+                                                    seed=args.seed))
 
     engine.run_all(tasks, args.repetitions)
     print(f"Results: {engine.run_path}")

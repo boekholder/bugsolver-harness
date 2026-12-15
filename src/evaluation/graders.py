@@ -1,4 +1,4 @@
-"""Deterministic metrics of one run. Ids (A1, B3, ...): docs/evaluation-plan.md, section 5.
+"""Deterministic metrics of one run. Ids (A1, B3, ...):
 
 Every grader maps an EvalBundle to a flat dict. None means: cannot be determined for this run,
 because data is missing or there is nothing to measure. It is not a bad result.
@@ -215,7 +215,7 @@ def _requirement(name: str, changes: list[FileDiff], dependency_files: tuple[str
 def grade_workflow(b: EvalBundle) -> dict:
     """C3 Workflow compliance
         Goal:     does the agent work the way the strict system prompt prescribes? Separates
-                  the effect of the prompt from that of the architecture (plan, section 7).
+                  the effect of the prompt from that of the architecture.
         Evidence: trace (order of tool calls, their outcome, the `tests` counts of run_tests),
                   `ground_truth.locations`, the repo's source_paths and test_paths.
         Method:   four rules, value = fulfilled rules / 4. Only successful calls count. An
@@ -394,7 +394,7 @@ def grade(b: EvalBundle) -> dict:
     out = {"run_id": b.record.get("run_id", b.path.parent.parent.name), "task_id": b.task.id,
            "repetition": b.record.get("repetition", int(b.path.name)),
            "agent": agent.get("agent"), "model": agent.get("model"), "prompt": agent.get("prompt"),
-           "eval_status": b.record.get("eval_status")}
+           "profile": agent.get("profile"), "eval_status": b.record.get("eval_status")}
     for grader in GRADERS:
         out |= grader(b)
     return out
