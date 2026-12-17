@@ -35,6 +35,12 @@ def test_tool_set(tools):
                           "insert_lines", "run_tests", "submit"}
 
 
+def test_every_tool_has_a_kind_for_the_graders(tools):
+    """A new tool needs an entry in evaluation.trace_view.TOOL_KINDS."""
+    from evaluation.trace_view import TOOL_KINDS
+    assert set(tools) == set(TOOL_KINDS)
+
+
 # ---------- read_file ----------
 class TestReadFile:
     def test_numbered_full_file(self, tools):

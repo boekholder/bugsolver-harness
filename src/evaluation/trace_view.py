@@ -5,12 +5,22 @@ from __future__ import annotations
 import difflib
 import json
 import posixpath
+import re
 from functools import cached_property
 
 from repository.repo_config import RepoConfig
 from sandbox.paths import is_under
 
-EDIT_TOOLS = frozenset({"edit_file", "insert_lines"})
+# What a tool does, for the graders. Every tool of tools.tools needs an entry (tested), so a
+# new tool is classified on purpose and not silently ignored.
+TOOL_KINDS = {"read_file": "read", "list_dir": "list", "search_files": "search",
+              "edit_file": "edit", "insert_lines": "edit", "run_tests": "test", "submit": "submit"}
+EDIT_TOOLS = frozenset(t for t, kind in TOOL_KINDS.items() if kind == "edit")
+# One letter per kind for the trajectory string (graders.grade_trajectory); edits of test files
+# get their own letter, because reproducing first is part of the workflow.
+KIND_CODES = {"read": "R", "list": "L", "search": "S", "edit": "E", "test": "T", "submit": "X"}
+TEST_EDIT_CODE, UNKNOWN_CODE = "U", "?"
+_READ_HEADER = re.compile(r"\[.+: (lines (?P<start>\d+)-(?P<end>\d+) of \d+|empty file)\]")
 # arguments that equal the default are the same call as without them
 _DEFAULTS = {"read_file": {"start": 1, "end": None},
              "list_dir": {"path": "."},
@@ -53,6 +63,11 @@ class ToolCall:
 
     # ---------- kinds of calls ----------
     @property
+    def kind(self) -> str | None:
+        """read, list, search, edit, test, submit; None for unknown tools (malformed calls)."""
+        return TOOL_KINDS.get(self.tool)
+
+    @property
     def is_test_run(self) -> bool:
         return self.ok and self.tool == "run_tests"
 
@@ -82,6 +97,15 @@ class ToolCall:
             return self.path
         return None
 
+    @property
+    def code(self) -> str:
+        """Letter of the call in the trajectory string: KIND_CODES, U for a test edit, ? for
+        an unknown tool; lower case if the call failed (tool_error or malformed)."""
+        letter = (TEST_EDIT_CODE if self.tool in EDIT_TOOLS and self.path is not None
+                  and is_under(self.path, self.repo.test_paths)
+                  else KIND_CODES.get(self.kind, UNKNOWN_CODE))
+        return letter if self.ok else letter.lower()
+
     def looked_at(self, file: str) -> bool:
         """Read the file or found something in it. Of a long result list only the part in
         `obs_preview` is known."""
@@ -90,6 +114,18 @@ class ToolCall:
         return self.file == file or (
             self.ok and self.tool == "search_files"
             and any(line.startswith(file + ":") for line in self.preview.split("\n")))
+
+    @property
+    def lines_read(self) -> range | None:
+        """Lines a successful read_file showed, from the header of its result (the tool cuts
+        long files, so the arguments do not tell). Empty for an empty file, None for other
+        calls and results without header."""
+        if not (self.ok and self.kind == "read"):
+            return None
+        m = _READ_HEADER.match(self.preview)
+        if not m:
+            return None
+        return range(int(m["start"]), int(m["end"]) + 1) if m["start"] else range(0)
 
     @property
     def lines_edited(self) -> int:
@@ -125,3 +161,11 @@ class TraceView:
 
     def last(self, kind: str) -> int | None:
         return max((i for i, c in enumerate(self.calls) if getattr(c, kind)), default=None)
+
+    @cached_property
+    def steps(self) -> list[list[ToolCall]]:
+        """Tool calls per model call, in order; model calls without tool calls are left out."""
+        out: dict[int, list[ToolCall]] = {}
+        for c in self.calls:
+            out.setdefault(c.step, []).append(c)
+        return list(out.values())

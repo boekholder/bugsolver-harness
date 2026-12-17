@@ -10,8 +10,10 @@ import pytest
 import grade as grade_cli
 from evaluation.bundle import EvalBundle, find_runs, load_bundle
 from evaluation.graders import (grade, grade_accuracy, grade_behavior, grade_constraints,
-                                grade_reproduction, grade_resources, grade_scope, grade_success,
-                                grade_workflow)
+                                grade_localization, grade_reproduction, grade_resources,
+                                grade_scope, grade_smells,
+                                grade_success, grade_trajectory, grade_workflow)
+from evaluation.trace_view import KIND_CODES, TOOL_KINDS
 from repository.repo_config import DockerConfig, RepoConfig, load_repos
 from tasks.task import BenchmarkTask
 
@@ -42,14 +44,18 @@ def make_task(**constraints) -> BenchmarkTask:
 
 
 def bundle(*calls, record=None, patches=None, **constraints) -> EvalBundle:
-    """One model call per tool call. `patches`: changes by area, missing areas are empty."""
+    """One model call per tool call, or per list of tool calls (issued together).
+    `patches`: changes by area, missing areas are empty."""
     events = []
-    for c in calls:
+    for step in calls:
+        step = step if isinstance(step, list) else [step]
         t = float(len(events))
-        events += [{"seq": len(events), "agent": "main", "kind": "model_call", "t0": t, "dur_s": 0.75,
-                    "tok_in": 10, "tok_out": 2, "n_tool_calls": 1, "n_invalid": 0},
-                   {"seq": len(events) + 1, "agent": "main", "kind": "tool_call", "t0": t + 1,
-                    "dur_s": 0.5, **c}]
+        events.append({"seq": len(events), "agent": "main", "kind": "model_call", "t0": t,
+                       "dur_s": 0.75, "tok_in": 10, "tok_out": 2, "n_tool_calls": len(step),
+                       "n_invalid": 0})
+        for c in step:
+            events.append({"seq": len(events), "agent": "main", "kind": "tool_call",
+                           "t0": t + 1, "dur_s": 0.5, **c})
     full = {"source": "", "test": "", "other": ""} | patches if patches is not None else None
     return EvalBundle(Path("runs/r/t/01"), make_task(**constraints), REPO, record or {}, events, full)
 
@@ -159,6 +165,44 @@ class TestAccuracy:
     def test_no_change(self):
         m = grade_accuracy(bundle(patches={}))
         assert (m["b3_root_cause_coverage"], m["b4_patch_precision"]) == (0, None)
+
+
+class TestLocalization:
+    """Locations: src/app.x lines 20-21 and line 100."""
+    def dist(self, source: str) -> tuple:
+        m = grade_localization(bundle(patches={"source": source}))
+        return m["b5_file_distance"], m["b5_line_distance"]
+
+    @pytest.mark.parametrize("line,distance", [(20, 40), (21, 39.5), (30, 39.5), (100, 39.5)])
+    def test_line_distance_is_the_mean_over_locations(self, line, distance):
+        # e.g. line 30: 9 lines after 20-21, 70 before 100 -> 39.5
+        assert self.dist(diff(line=line)) == (0, distance)
+
+    def test_both_locations_hit(self):
+        two = diff(line=20) + diff(line=100).split("+++ b/src/app.x\n")[1]
+        assert self.dist(two) == (0, 0)
+
+    def test_insertion_counts_its_neighbors(self):
+        insert = (f"diff --git a/{SRC} b/{SRC}\n--- a/{SRC}\n+++ b/{SRC}\n"
+                  "@@ -22,0 +23,1 @@\n+x\n")         # after line 22: touches 22 and 23
+        assert self.dist(insert)[1] == round((1 + 77) / 2, 4)
+
+    @pytest.mark.parametrize("path,distance", [
+        ("src/other.x", 2), ("src/lib/other.x", 3), ("lib/other.x", 4), ("a/b/other.x", 5)])
+    def test_file_distance(self, path, distance):
+        assert self.dist(diff(path)) == (distance, None)       # no location file changed
+
+    def test_nearest_changed_file_counts(self):
+        assert self.dist(diff("lib/other.x") + diff(line=20))[0] == 0
+
+    def test_added_file(self):
+        added = "diff --git a/src/new.x b/src/new.x\nnew file mode 100644\n--- /dev/null\n" \
+                "+++ b/src/new.x\n@@ -0,0 +1 @@\n+x\n"
+        assert self.dist(added) == (2, None)
+
+    def test_no_source_change(self):
+        assert self.dist("") == (None, None)
+        assert grade_localization(bundle()) == {"b5_file_distance": None, "b5_line_distance": None}
 
 
 def junit(**cases: str) -> str:
@@ -421,10 +465,121 @@ class TestResources:
         ((read(), read(start=5)), 0),
         ((read(), read(TEST), read()), 1),
         ((read(), edit(), read()), 0),
+        ((read(TEST), edit(), read(TEST)), 1),             # edit of another file
+        ((run(), edit(TEST), run()), 0),                    # tests depend on every file
+        ((call("search_files", pattern="x"), edit(TEST), call("search_files", pattern="x")), 0),
         ((read(), edit(outcome="tool_error"), read()), 1),
         ((edit(outcome="tool_error"), edit(outcome="tool_error")), 1)])
     def test_redundancy(self, calls, repeated):
         assert grade_resources(bundle(*calls))["e3_redundancy_rate"] == round(repeated / len(calls), 4)
+
+
+# ---------- F ----------
+def shown(first, last, total=50, path=SRC, **args):
+    """read_file call whose result showed lines first..last."""
+    return read(path, preview=f"[{path}: lines {first}-{last} of {total}]\n...", **args)
+
+
+def search(pattern="x", path=".", preview="", outcome="ok"):
+    return call("search_files", outcome, preview, pattern=pattern, path=path)
+
+
+class TestSmells:
+    def smells(self, *calls) -> dict:
+        return grade_smells(bundle(*calls))
+
+    def test_clean_run(self):
+        m = self.smells(shown(1, 50), shown(1, 20, path=TEST), EDIT_TEST, run(failed=1), edit(),
+                        run(), SUBMIT)
+        assert m == {"f1_no_test_run": False, "f2_rereads": 0, "f3_search_bursts": 0,
+                     "f4_edit_bursts": 0, "f5_blind_edits": 0, "f_smell_types": 0,
+                     "f_any_smell": False}
+
+    def test_no_trace(self):
+        assert all(v is None for v in grade_smells(bundle()).values())
+
+    def test_no_test_run(self):
+        assert self.smells(shown(1, 50), edit(), SUBMIT)["f1_no_test_run"] is True
+        assert self.smells(run(outcome="tool_error"))["f1_no_test_run"] is True
+        assert self.smells(run())["f1_no_test_run"] is False
+
+    @pytest.mark.parametrize("calls,rereads", [
+        ((shown(1, 50), shown(1, 50)), 1),
+        ((shown(1, 50), shown(10, 20, start=10, end=20)), 1),      # other arguments, same lines
+        ((shown(1, 30), shown(30, 50, start=30)), 0),               # reads on, one line overlaps
+        ((shown(1, 30), shown(31, 50), shown(1, 50)), 1),           # covered by two reads
+        ((shown(1, 50), edit(), shown(1, 50)), 0),                  # file changed
+        ((shown(1, 50), edit(TEST), shown(1, 50)), 1),              # another file changed
+        ((shown(1, 50), shown(1, 50, path=TEST)), 0),
+        ((shown(1, 50), shown(1, 50, outcome="tool_error")), 0),
+        ((read(preview="[src/app.x: empty file]"), read(preview="[src/app.x: empty file]")), 1),
+        ((read(preview="[src/app.x: empty file]"),), 0),
+        ((read(), read()), 0)])                                     # range unknown
+    def test_rereads(self, calls, rereads):
+        assert self.smells(*calls)["f2_rereads"] == rereads
+
+    @pytest.mark.parametrize("calls,bursts", [
+        ((search(), search(), search()), 1),
+        ((search(), search(), search(), search(), search()), 1),    # one long run
+        ((search(), search(), read(), search(), search(), search()), 1),
+        ((search(), search()), 0),
+        (([search(), search(), search()],), 0),                     # one step, issued together
+        (([search(), search()], [search(), search()], search()), 1),
+        (([search(), read()], search(), search()), 0),
+        ((search(outcome="tool_error"), search(), search()), 1)])
+    def test_search_bursts(self, calls, bursts):
+        assert self.smells(*calls)["f3_search_bursts"] == bursts
+
+    @pytest.mark.parametrize("calls,bursts", [
+        ((edit(), edit()), 1),
+        ((edit(), edit(), edit()), 1),
+        ((edit(), run(), edit()), 0),
+        ((edit(), edit(TEST)), 0),                                  # different files
+        (([edit(), edit()],), 0),                                   # one step
+        ((edit(), edit(outcome="tool_error"), edit()), 0),
+        ((edit(), edit(), run(), edit(TEST), edit(TEST)), 2)])
+    def test_edit_bursts(self, calls, bursts):
+        assert self.smells(*calls)["f4_edit_bursts"] == bursts
+
+    @pytest.mark.parametrize("calls,blind", [
+        ((edit(),), 1),
+        ((read(), edit()), 0),
+        ((search(preview=f"{SRC}:20:a"), edit()), 0),               # search hit counts as seen
+        ((edit(), read(), edit()), 1),                              # only the first edit counts
+        ((read(outcome="tool_error"), edit()), 1),
+        ((read(), edit(), edit(TEST)), 1)])
+    def test_blind_edits(self, calls, blind):
+        assert self.smells(*calls)["f5_blind_edits"] == blind
+
+    def test_smell_types(self):
+        m = self.smells(edit(), edit(), SUBMIT)                     # F1, F4, F5
+        assert (m["f_smell_types"], m["f_any_smell"]) == (3, True)
+
+
+# ---------- trajectory ----------
+class TestTrajectory:
+    def test_profile_and_string(self):
+        m = grade_trajectory(bundle(call("list_dir"), [read(), search()], EDIT_TEST,
+                                    run(outcome="tool_error"), run(failed=1), edit(), run(), SUBMIT))
+        assert m["trajectory"] == "L RS U t T E T X"
+        assert {k: v for k, v in m.items() if k.startswith("tool_")} == {
+            "tool_read_file": 1, "tool_list_dir": 1, "tool_search_files": 1, "tool_edit_file": 2,
+            "tool_insert_lines": 0, "tool_run_tests": 3, "tool_submit": 1, "tool_unknown": 0}
+
+    def test_columns_follow_the_tool_map(self):
+        keys = grade_trajectory(bundle(read())).keys()
+        assert [k for k in keys if k.startswith("tool_")] == [f"tool_{t}" for t in TOOL_KINDS] + ["tool_unknown"]
+
+    def test_every_kind_has_a_letter(self):
+        assert set(TOOL_KINDS.values()) == set(KIND_CODES)
+
+    def test_failed_and_unknown_calls(self):
+        m = grade_trajectory(bundle(call("make_coffee", "malformed"), read(outcome="malformed"),
+                                    call("insert_lines", path=TEST, after_line=1, text="x")))
+        assert (m["trajectory"], m["tool_unknown"], m["tool_insert_lines"]) == ("? r U", 1, 1)
+
+    def test_no_trace(self):
+        assert all(v is None for v in grade_trajectory(bundle()).values())
 
 
 # ---------- incomplete runs ----------
@@ -455,8 +610,10 @@ class TestLoading:
 
     def test_empty_folder(self, run_path):
         m = grade(self.load(run_path))
+        task = ("repo", "lang", "category", "root_cause_type", "overall_complexity")
         assert (m["run_id"], m["task_id"], m["repetition"]) == ("r", "t", 1)
-        assert all(v is None for k, v in m.items() if k not in ("run_id", "task_id", "repetition"))
+        assert tuple(m[k] for k in task) == ("demo", "x", "c", "t", "low")
+        assert all(v is None for k, v in m.items() if k not in ("run_id", "task_id", "repetition", *task))
 
     def test_cut_off_trace(self, run_path):
         line = json.dumps(bundle(read()).events[0])

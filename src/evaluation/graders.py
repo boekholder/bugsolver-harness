@@ -21,11 +21,16 @@ Sources, all written during the run and read here without Docker or an LLM:
               record's `extra_runs`: eval-full, repro-bug, repro-gold (see runner.engine)"""
 from __future__ import annotations
 
+import posixpath
+
 from evaluation.bundle import EvalBundle
 from evaluation.patch import FileDiff
+from evaluation.trace_view import TOOL_KINDS
 from sandbox.paths import is_under
 
 LINE_TOLERANCE = 3              # B3
+SEARCH_BURST = 3                # F3: steps in a row
+EDIT_BURST = 2                  # F4: steps in a row
 
 
 def _ratio(part: int, total: int) -> float | None:
@@ -129,6 +134,49 @@ def grade_accuracy(b: EvalBundle) -> dict:
     return out | {"b3_root_cause_coverage": _ratio(hit, len(truth.locations)),
             "b3_root_cause_files": _ratio(len(files & touched.keys()), len(files)),
             "b4_patch_precision": _ratio(expected, sum(f.changed for f in source))}
+
+
+def grade_localization(b: EvalBundle) -> dict:
+    """B5 Localization distance
+        Goal:     how far is the fix from the root cause? B3 only says hit or miss; the
+                  distance separates a near miss (neighbor function, neighbor file) from a
+                  fix somewhere else entirely. Points to faulty localization.
+        Evidence: source patch (files and touched lines of the setup side, as for B3),
+                  `ground_truth.locations`.
+        Method:   per location, then the mean over all locations:
+          b5_file_distance  edges in the directory tree from the location's file to the
+                            nearest changed source file: 0 = same file, 2 = other file in the
+                            same folder, 4 = file in a sibling folder.
+          b5_line_distance  only for locations whose file was changed: lines from the
+                            nearest touched line to the location's range, 0 = inside it (no
+                            tolerance, unlike B3). None if no location's file was changed.
+        None without source changes: nothing to measure.
+        Limits:   paths only, no call graph: a fix in a caller two folders away scores as far
+                  as an unrelated file. Lines of the setup state, so shifts by earlier hunks
+                  of the same patch do not count."""
+    keys = ("b5_file_distance", "b5_line_distance")
+    source = b.diffs["source"] if b.diffs is not None else []
+    if not source:
+        return dict.fromkeys(keys)
+    # an added file has no setup side: its new path is where the change went
+    touched = {(f.new_path if f.status == "A" else f.old_path): f.old_lines for f in source}
+    locations = b.task.ground_truth.locations
+    files = [min(_tree_distance(loc.file, p) for p in touched) for loc in locations]
+    lines = [min(max(loc.from_line - n, n - loc.to_line, 0) for n in touched[loc.file])
+             for loc in locations if touched.get(loc.file)]
+    mean = lambda values: round(sum(values) / len(values), 4) if values else None
+    return dict(zip(keys, (mean(files), mean(lines))))
+
+
+def _tree_distance(a: str, b: str) -> int:
+    """Edges between two files in the directory tree."""
+    if a == b:
+        return 0
+    pa, pb = posixpath.normpath(a).split("/"), posixpath.normpath(b).split("/")
+    common = 0
+    while common < min(len(pa), len(pb)) - 1 and pa[common] == pb[common]:
+        common += 1
+    return len(pa) - common + len(pb) - common
 
 
 def _out_of_scope(b: EvalBundle) -> dict:
@@ -351,7 +399,8 @@ def grade_resources(b: EvalBundle) -> dict:
     E3 Redundancy rate
         Goal:     wasted calls: does the agent ask for what it already knows?
         Evidence: trace, tool name and arguments.
-        Method:   share of calls identical to an earlier one (see _repeated)."""
+        Method:   share of calls identical to an earlier one that cannot have another
+                  result yet (see _repeated)."""
     keys = ("e1_tokens_in", "e1_tokens_out", "e1_model_calls", "e1_tool_calls", "e1_inference_s",
             "e1_agent_s", "e2_malformed_rate", "e2_tool_error_rate", "e3_redundancy_rate")
     if not b.events:
@@ -369,32 +418,162 @@ def grade_resources(b: EvalBundle) -> dict:
 
 
 def _repeated(calls) -> int:
-    """Calls identical to an earlier one, with no successful edit in between: before that,
-    the call can only return what the agent has already seen. Identical: same tool and
-    arguments after normalizing paths and filling in defaults (ToolCall.key). Edits reset the
-    comparison, failed edits do not. Across roles: two agents reading the same file is
-    redundancy, too."""
-    seen, n = set(), 0
+    """Calls identical to an earlier one that can only return what the agent has already seen.
+    Identical: same tool and arguments after normalizing paths and filling in defaults
+    (ToolCall.key). A successful edit of a file makes reads of that file new again, and every
+    other call (searches, listings, test runs: their result may depend on any file); reads of
+    other files stay known. Failed edits change nothing. Across roles: two agents reading the
+    same file is redundancy, too."""
+    seen, n = {}, 0
     for c in calls:
         if c.is_edit:
-            seen.clear()                # the same call may now have another result
+            seen = {k: s for k, s in seen.items() if s.kind == "read" and s.path != c.path}
             continue
         n += c.key in seen
-        seen.add(c.key)
+        seen[c.key] = c
     return n
 
 
-GRADERS = (grade_success, grade_accuracy, grade_scope, grade_constraints, grade_workflow,
-           grade_reproduction, grade_behavior, grade_resources)
+# ---------- F: trajectory smells ----------
+def grade_smells(b: EvalBundle) -> dict:
+    """Trajectory smells: unusual, wasteful patterns in the order of the calls. Unlike the
+    workflow rules (C3) they do not depend on what the prompt prescribes, so they compare
+    architectures with different workflows. A step is one model call with its tool calls;
+    several calls of one step were issued together on purpose and are not a burst.
+
+    F1 No test run
+        Goal:     does the agent check its work at all?
+        Evidence: trace, successful run_tests calls.
+        Method:   True if there is none in the whole run.
+        Limits:   W3/W4 (C3) are stricter: they also want a test run after the last edit.
+
+    F2 Re-reads
+        Goal:     does the agent read again what it has already seen?
+        Evidence: trace, line range of every successful read_file (header of its result).
+        Method:   number of reads whose lines were all shown before by reads of the same file,
+                  with no successful edit of that file in between. Reading on where a cut-off
+                  result ended is no re-read.
+        Limits:   E3 counts identical calls of any tool; F2 also catches the same lines asked
+                  for with other arguments, but only for read_file.
+
+    F3 Search bursts
+        Goal:     does the agent search around instead of reading what it found?
+        Evidence: trace, kind of the tool calls.
+        Method:   number of maximal runs of at least SEARCH_BURST steps in a row that only
+                  search (any outcome).
+
+    F4 Edit bursts
+        Goal:     does the agent patch a file piece by piece instead of one targeted edit?
+        Evidence: trace, successful edits and their file.
+        Method:   number of maximal runs of at least EDIT_BURST steps in a row that only
+                  edit one and the same file successfully.
+
+    F5 Blind edits
+        Goal:     does the agent change files it has not looked at?
+        Evidence: trace, reads, search hits (see ToolCall.looked_at) and successful edits.
+        Method:   number of files whose first successful edit comes before any read of them
+                  or search hit in them.
+
+    `f_smell_types` = number of smells F1-F5 that occur, `f_any_smell` = at least one.
+    All None for runs without trace."""
+    keys = ("f1_no_test_run", "f2_rereads", "f3_search_bursts", "f4_edit_bursts",
+            "f5_blind_edits", "f_smell_types", "f_any_smell")
+    if not b.events:
+        return dict.fromkeys(keys)
+    t = b.trace
+    values = (not any(c.is_test_run for c in t.calls), _rereads(t.calls),
+              _bursts(t.steps, _only_search, SEARCH_BURST), _bursts(t.steps, _only_edit, EDIT_BURST),
+              _blind_edits(t.calls))
+    found = sum(bool(v) for v in values)
+    return dict(zip(keys, (*values, found, found > 0)))
+
+
+def _rereads(calls) -> int:
+    """F2, see grade_smells."""
+    shown: dict[str, set[int]] = {}         # file -> lines shown since its last edit
+    n = 0
+    for c in calls:
+        if c.is_edit:
+            shown.pop(c.path, None)         # line numbers and content may have changed
+            continue
+        lines = c.lines_read
+        if lines is None:
+            continue
+        n += c.path in shown and set(lines) <= shown[c.path]    # an empty file: read before
+        shown.setdefault(c.path, set()).update(lines)
+    return n
+
+
+def _only_search(step) -> str | None:
+    return "search" if all(c.kind == "search" for c in step) else None
+
+
+def _only_edit(step) -> str | None:
+    """The file, if the step only edits this one file successfully."""
+    files = {c.path for c in step}
+    return files.pop() if all(c.is_edit for c in step) and len(files) == 1 else None
+
+
+def _bursts(steps, label, min_len: int) -> int:
+    """Maximal runs of at least `min_len` steps in a row with the same label (not None)."""
+    n, prev, length = 0, None, 0
+    for step in steps:
+        current = label(step)
+        length = length + 1 if current is not None and current == prev else int(current is not None)
+        n += length == min_len              # counts each run once, when it gets long enough
+        prev = current
+    return n
+
+
+def _blind_edits(calls) -> int:
+    """F5, see grade_smells."""
+    edited, blind = set(), 0
+    for i, c in enumerate(calls):
+        if c.is_edit and c.path not in edited:
+            edited.add(c.path)
+            blind += not any(p.looked_at(c.path) for p in calls[:i])
+    return blind
+
+
+# ---------- trajectory ----------
+def grade_trajectory(b: EvalBundle) -> dict:
+    """Tool profile and trajectory: raw material for analyzing strategies (which tools, how
+    often, in which order), e.g. per bug type. No judgment, so no metric id.
+
+    tool_<name>  calls of every tool of TOOL_KINDS (the tools of tools.tools), any outcome;
+                 the same columns for every run. `tool_unknown`: calls of other tool names
+                 (malformed). Shares: divide by e1_tool_calls.
+    trajectory   one letter per tool call (ToolCall.code): R read, L list, S search, E edit,
+                 U edit of a test file, T test run, X submit, ? unknown tool; lower case =
+                 failed. Steps (model calls) are separated by a space, e.g.
+                 "L LL R S R U t T E T X". Empty string for a trace without tool calls.
+    All None for runs without trace."""
+    keys = [f"tool_{name}" for name in TOOL_KINDS] + ["tool_unknown", "trajectory"]
+    if not b.events:
+        return dict.fromkeys(keys)
+    calls = b.trace.calls
+    counts = [sum(c.tool == name for c in calls) for name in TOOL_KINDS]
+    unknown = sum(c.tool not in TOOL_KINDS for c in calls)
+    trajectory = " ".join("".join(c.code for c in step) for step in b.trace.steps)
+    return dict(zip(keys, (*counts, unknown, trajectory)))
+
+
+GRADERS = (grade_success, grade_accuracy, grade_localization, grade_scope, grade_constraints,
+           grade_workflow, grade_reproduction, grade_behavior, grade_resources, grade_smells, grade_trajectory)
 
 
 def grade(b: EvalBundle) -> dict:
-    """All metrics of one run, plus the fields needed to group and filter them."""
-    agent = b.record.get("agent") or {}
+    """All metrics of one run, plus the fields needed to group and filter them: the run, the
+    agent configuration and the task (from task.yaml as it is now)."""
+    agent, meta = b.record.get("agent") or {}, b.task.metadata
     out = {"run_id": b.record.get("run_id", b.path.parent.parent.name), "task_id": b.task.id,
            "repetition": b.record.get("repetition", int(b.path.name)),
            "agent": agent.get("agent"), "model": agent.get("model"), "prompt": agent.get("prompt"),
-           "profile": agent.get("profile"), "eval_status": b.record.get("eval_status")}
+           "profile": agent.get("profile"), "seed": agent.get("seed"),
+           "repo": b.task.repo_id, "lang": meta.lang, "category": meta.category,
+           "root_cause_type": b.task.ground_truth.root_cause.type,
+           "overall_complexity": meta.difficulty_dimensions.overall_complexity,
+           "eval_status": b.record.get("eval_status")}
     for grader in GRADERS:
         out |= grader(b)
     return out

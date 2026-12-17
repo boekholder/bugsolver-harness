@@ -27,7 +27,8 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 GROUP_BY = ("agent", "model", "prompt")
-IDS = ("run_id", "task_id", "repetition", "agent", "model", "prompt", "profile", "eval_status")
+IDS = ("run_id", "task_id", "repetition", "agent", "model", "prompt", "profile", "seed", "repo",
+       "lang", "category", "root_cause_type", "overall_complexity", "eval_status", "trajectory")
 CATEGORICAL = ("a3_status", "c4_reproduction")
 SUBSETS = {"all": lambda m: True,
            "resolved": lambda m: m.get("a1_resolved") is True,
