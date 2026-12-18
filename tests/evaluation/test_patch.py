@@ -69,6 +69,32 @@ def test_missing_newline_at_eof(diff):
     assert (f.added, f.removed, f.old_lines) == (1, 1, {2})
 
 
+def test_append_after_last_line_without_newline(diff):
+    """git removes and re-adds the old last line; only the appended lines count."""
+    [f] = diff({"a.x": "one\ntwo"}, {"a.x": "one\ntwo\nthree\nfour\n"})
+    assert (f.added, f.removed, f.old_lines) == (2, 0, {2, 3})
+
+
+def test_append_without_newline_at_the_end(diff):
+    [f] = diff({"a.x": "one\ntwo"}, {"a.x": "one\ntwo\nthree"})
+    assert (f.added, f.removed, f.old_lines) == (1, 0, {2, 3})
+
+
+def test_insert_before_last_line_without_newline(diff):
+    [f] = diff({"a.x": TEN + "last"}, {"a.x": TEN + "new\nlast\n"})
+    assert (f.added, f.removed, f.old_lines) == (1, 0, {10, 11})
+
+
+def test_replace_last_line_without_newline_and_append(diff):
+    [f] = diff({"a.x": "one\ntwo"}, {"a.x": "one\nTWO\nthree\n"})
+    assert (f.added, f.removed, f.old_lines) == (2, 1, {2})
+
+
+def test_remove_line_before_last_line_without_newline(diff):
+    [f] = diff({"a.x": "one\ntwo\nthree"}, {"a.x": "one\nthree\n"})
+    assert (f.added, f.removed, f.old_lines) == (0, 1, {2})
+
+
 def test_new_and_deleted(diff):
     fs = {f.new_path: f for f in diff({"old.x": TEN}, {"new.x": "other\n", "empty.x": ""})}
     assert {p: f.status for p, f in fs.items()} == {"old.x": "D", "new.x": "A", "empty.x": "A"}

@@ -359,8 +359,8 @@ def grade_behavior(b: EvalBundle) -> dict:
         Method:   lines changed by all edits (added + removed: line diff of `old` -> `new`,
                   lines of an insertion) / added + removed lines of the final patches.
                   1.0 = every change survives. None if nothing is left in the patches.
-        Limits:   git counts a last line without trailing newline as changed, the edit does
-                  not: values slightly below 1 are possible."""
+        Limits:   difflib (edits) and git (patches) may align a replaced block with repeated
+                  lines differently, so values slightly off 1 are possible."""
     t, truth = b.trace, b.task.ground_truth
     root_cause = {loc.file for loc in truth.locations}
     step = next((c.step for c in t.calls
