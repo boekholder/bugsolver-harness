@@ -146,7 +146,7 @@ class TestAccuracy:
     @pytest.mark.parametrize("line,hit", [(16, 0), (17, .5), (20, .5), (24, .5), (25, 0), (103, .5)])
     def test_line_tolerance(self, line, hit):
         m = grade_accuracy(bundle(patches={"source": diff(line=line)}))
-        assert (m["b3_root_cause_coverage"], m["b3_root_cause_files"]) == (hit, 1)
+        assert m["b3_root_cause_coverage"] == hit
 
     def test_all_locations(self):
         two = diff(line=20) + diff(line=100).split("+++ b/src/app.x\n")[1]
@@ -155,8 +155,7 @@ class TestAccuracy:
     def test_other_file(self):
         m = grade_accuracy(bundle(patches={"source": diff("src/other.x")}))
         assert m == {"b1_regression_in_scope": None, "b2_regression_out_of_scope": None,
-                     "b2_regressions": None, "b3_root_cause_coverage": 0,
-                     "b3_root_cause_files": 0, "b4_patch_precision": 0}
+                     "b2_regressions": None, "b3_root_cause_coverage": 0, "b4_patch_precision": 0}
 
     def test_precision(self):
         m = grade_accuracy(bundle(patches={"source": diff(n=3) + diff("src/other.x")}))

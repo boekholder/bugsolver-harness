@@ -5,12 +5,15 @@ providers:
     env_prefix: MAC            # MAC_BASE_URL, MAC_API_KEY
   hochschule:
     env_prefix: HOCHSCHULE
+  saia:
+    env_prefix: SAIA
 
 profiles:
   qwen_mac:
     provider: mac
     model: qwen3.8-27b
     timeout: 600
+
   qwenMoE_mac:
     provider: mac
     model: qwen3.6-35ba3b
@@ -22,4 +25,9 @@ profiles:
       top_k: 40
       min_p: 0.05
       repeat_penalty: 1.0
+
+  deepseek_saia:
+    provider: saia
+    model: deepseek-v4.1-flash-1017
+    timeout: 300
 

@@ -110,7 +110,7 @@ def grade_accuracy(b: EvalBundle) -> dict:
         Method:   a location is hit if a changed line of the setup side lies within its range
                   +- LINE_TOLERANCE. Changed lines: removed or replaced lines, for a pure
                   insertion both neighboring lines. Value = hit locations / all locations.
-                  `b3_root_cause_files` does the same on file level.
+                  On file level see B5 (b5_file_distance = 0).
         Limits:   a different but correct fix elsewhere scores low; read together with A1.
 
     B4 Patch precision
@@ -121,7 +121,7 @@ def grade_accuracy(b: EvalBundle) -> dict:
     passed = _pass_rate(b, "pass_to_pass_ids")
     out = {"b1_regression_in_scope": None if passed is None else round(1 - passed, 4),
            **_out_of_scope(b)}
-    out |= dict.fromkeys(("b3_root_cause_coverage", "b3_root_cause_files", "b4_patch_precision"))
+    out |= dict.fromkeys(("b3_root_cause_coverage", "b4_patch_precision"))
     if b.diffs is None:
         return out
     source, truth = b.diffs["source"], b.task.ground_truth
@@ -129,10 +129,8 @@ def grade_accuracy(b: EvalBundle) -> dict:
     hit = sum(any(loc.from_line - LINE_TOLERANCE <= n <= loc.to_line + LINE_TOLERANCE
                   for n in touched.get(loc.file, ()))
               for loc in truth.locations)
-    files = {loc.file for loc in truth.locations}
     expected = sum(f.changed for f in source if f.new_path in truth.expected_files)
     return out | {"b3_root_cause_coverage": _ratio(hit, len(truth.locations)),
-            "b3_root_cause_files": _ratio(len(files & touched.keys()), len(files)),
             "b4_patch_precision": _ratio(expected, sum(f.changed for f in source))}
 
 
