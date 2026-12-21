@@ -332,7 +332,8 @@ class TestWorkflow:
         (read("./src/app.x"), True),
         (read("src/other.x"), False),
         (read(outcome="tool_error"), False),
-        (call("search_files", pattern="f", path="src", preview=f"src/b.x:1:f\n{SRC}:20:f"), True),
+        (call("search_files", pattern="f", path="src", preview=f"src/b.x:1:f\n{SRC}:20:f"), False),
+        (call("search_files", pattern="f", path=SRC, preview=f"{SRC}:20:f"), False),   # within the file
         (call("search_files", pattern="f", path="src", preview="No results."), False),
         (call("list_dir", path="src"), False)])
     def test_w1(self, explore, ok):
@@ -417,7 +418,8 @@ class TestReproduction:
 class TestBehavior:
     @pytest.mark.parametrize("calls,step,time", [
         ((call("list_dir"), read("src/b.x"), read(), read()), 3, .75),
-        ((call("search_files", pattern="f", preview=f"{SRC}:1:f"), read()), 1, .5),
+        ((call("search_files", pattern="f", preview=f"{SRC}:1:f"), read()), 2, 1),
+        ((call("search_files", pattern="f", path=SRC, preview=f"{SRC}:1:f"), read()), 2, 1),
         ((edit(),), 1, 1),
         ((read("src/b.x"),), None, None)])
     def test_localize(self, calls, step, time):

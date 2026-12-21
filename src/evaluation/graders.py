@@ -266,8 +266,9 @@ def grade_workflow(b: EvalBundle) -> dict:
                   `ground_truth.locations`, the repo's source_paths and test_paths.
         Method:   four rules, value = fulfilled rules / 4. Only successful calls count. An
                   edit is a source or test change depending on the path, as in the patches.
-          W1 explore:     before the first source edit, a root-cause file was read, or a
-                          search showed a hit in it.
+          W1 explore:     before the first source edit, a root-cause file was read
+                          (read_file). A search hit is no read: it shows one line without
+                          context and says nothing about where the agent's attention is.
           W2 reproduce:   before the first source edit, a test file was edited and a later
                           test run had at least one failed test (`failed`, not only `errors`:
                           an import or syntax error reproduces nothing).
@@ -277,8 +278,8 @@ def grade_workflow(b: EvalBundle) -> dict:
         Without a source edit, W1 and W2 look at the whole run, W3 and W4 are violated: an
         agent that did nothing followed no workflow.
         Limits:   W2 does not check that the failing test is the agent's new one and fails
-                  because of the bug; C4 does. W1 sees search hits only
-                  in the first 500 characters of the result (`obs_preview`)."""
+                  because of the bug; C4 does. W1 does not check which lines of the file
+                  were read."""
     names = ("c3_w1_explore", "c3_w2_reproduce", "c3_w3_verify", "c3_w4_proven_submit")
     t = b.trace
     if not b.events:
@@ -286,8 +287,9 @@ def grade_workflow(b: EvalBundle) -> dict:
     first_fix, last_fix, last_edit = t.first("is_source_edit"), t.last("is_source_edit"), t.last("is_edit")
     before_fix = t.calls[:first_fix]
 
-    # W1: looked at a root-cause file before changing source code
-    w1 = any(c.looked_at(loc.file) for c in before_fix for loc in b.task.ground_truth.locations)
+    # W1: read a root-cause file before changing source code
+    root_cause = {loc.file for loc in b.task.ground_truth.locations}
+    w1 = any(c.kind == "read" and c.file in root_cause for c in before_fix)
 
     # W2: test changed, then a failing test run, both before the fix
     test_edit = t.first("is_test_edit")
@@ -341,9 +343,10 @@ def grade_behavior(b: EvalBundle) -> dict:
     """D1 Time to localize
         Goal:     how long does the agent search before it finds the faulty code?
         Evidence: trace, files of `ground_truth.locations`.
-        Method:   step = number of model calls up to the first call that read, edited or
-                  found a search hit in a root-cause file. Value = step / all model calls.
-                  None if the file was never reached.
+        Method:   step = number of model calls up to the first call that read or edited a
+                  root-cause file. Searches do not count, not even within the file: a hit
+                  shows that the agent found the file, not that it looked at the code.
+                  Value = step / all model calls. None if the file was never reached.
 
     D2 Focus rate
         Goal:     drift: does the agent stay with the relevant code or wander off?
@@ -364,7 +367,7 @@ def grade_behavior(b: EvalBundle) -> dict:
     t, truth = b.trace, b.task.ground_truth
     root_cause = {loc.file for loc in truth.locations}
     step = next((c.step for c in t.calls
-                 if c.file in root_cause or any(c.looked_at(f) for f in root_cause)), None)
+                 if c.kind in ("read", "edit") and c.file in root_cause), None)
     files = [c.file for c in t.calls if c.file]
     on_target = sum(is_under(f, [*truth.expected_files, *truth.related_components]) for f in files)
     edited = sum(c.lines_edited for c in t.calls)

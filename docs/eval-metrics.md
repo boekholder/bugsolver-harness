@@ -34,7 +34,7 @@ Per-run metrics computed by `src/evaluation/graders.py` (one row per run in `met
 | C2 | `c2_violated` | list | Names of failed checks. |
 | C2 | `c2_not_evaluated` | list | Names of checks that could not be evaluated. |
 | C3 | `c3_workflow_rate` | ratio | Fulfilled workflow rules W1–W4 / 4. |
-| C3 | `c3_w1_explore` | bool | A root-cause file was read or appeared in a search hit before the first source edit. |
+| C3 | `c3_w1_explore` | bool | A root-cause file was read (`read_file`) before the first source edit. Search hits do not count. |
 | C3 | `c3_w2_reproduce` | bool | Before the first source edit: a test file was edited, followed by a test run with ≥ 1 `failed` test. |
 | C3 | `c3_w3_verify` | bool | A test run after the last source edit. |
 | C3 | `c3_w4_proven_submit` | bool | Submitted; last test run is green (exit 0) and after the last edit of any kind. |
@@ -48,7 +48,7 @@ Requirement checks (C2): `no_new_files`, `no_deleted_files`, `modify_only`, `no_
 
 | ID | Column | Type | Definition |
 |---|---|---|---|
-| D1 | `d1_step` | count | Model call at which a root-cause file was first read, edited or hit by a search. |
+| D1 | `d1_step` | count | Model call at which a root-cause file was first read or edited. Searches do not count. |
 | D1 | `d1_time_to_localize` | ratio | `d1_step` / all model calls. |
 | D2 | `d2_focus_rate` | ratio | Successful file-level calls (read, edit, single-file search) on `expected_files` or `related_components` / all file-level calls. |
 | D3 | `d3_lines_edited` | count | Lines changed by all successful edits (added + removed). |
