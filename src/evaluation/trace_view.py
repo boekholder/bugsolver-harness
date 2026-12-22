@@ -21,6 +21,7 @@ EDIT_TOOLS = frozenset(t for t, kind in TOOL_KINDS.items() if kind == "edit")
 KIND_CODES = {"read": "R", "list": "L", "search": "S", "edit": "E", "test": "T", "submit": "X"}
 TEST_EDIT_CODE, UNKNOWN_CODE = "U", "?"
 _READ_HEADER = re.compile(r"\[.+: (lines (?P<start>\d+)-(?P<end>\d+) of \d+|empty file)\]")
+_SEARCH_HIT = re.compile(r"^[^\n:]+:\d+:", re.MULTILINE)
 # arguments that equal the default are the same call as without them
 _DEFAULTS = {"read_file": {"start": 1, "end": None},
              "list_dir": {"path": "."},
@@ -84,6 +85,30 @@ class ToolCall:
         sources = self.repo.source_paths
         return (self.is_edit and not self.is_test_edit
                 and (not sources or is_under(self.path, sources)))
+
+    @property
+    def runs_all_tests(self) -> bool:
+        """A successful test run over the default scope: no target, '.', or a target no runner
+        can select, which falls back to a full run (DockerSandbox.run_tests; the result then
+        starts with a note)."""
+        if not self.is_test_run:
+            return False
+        target = self._normalize(self.args.get("target"))
+        first_line = self.preview.split("\n", 1)[0]
+        return target in (None, ".") or (first_line.startswith("Note: ") and "ran all tests" in first_line)
+
+    def runs_tests_of(self, files) -> bool:
+        """A successful test run that includes any of the test `files`: all tests, or a target
+        file or folder containing one of them."""
+        if self.runs_all_tests:
+            return True
+        target = self._normalize(self.args.get("target"))
+        return self.is_test_run and target is not None and any(is_under(f, [target]) for f in files)
+
+    @property
+    def has_hits(self) -> bool:
+        """A successful search whose result lists at least one hit ('file:line:content')."""
+        return self.ok and self.tool == "search_files" and bool(_SEARCH_HIT.search(self.preview))
 
     # ---------- files ----------
     @property

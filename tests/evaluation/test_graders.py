@@ -65,7 +65,9 @@ def call(tool, outcome="ok", preview="", tests=None, **args) -> dict:
     return c | ({"tests": tests} if tests else {})
 
 
-def read(path=SRC, **kw): return call("read_file", path=path, **kw)
+def read(path=SRC, **kw):
+    """read_file; by default its result shows lines 1-200, i.e. both locations of SRC."""
+    return call("read_file", path=path, **{"preview": f"[{path}: lines 1-200 of 200]\n..."} | kw)
 def edit(path=SRC, old="a", new="b", **kw): return call("edit_file", path=path, old=old, new=new, **kw)
 def run(failed=0, errors=0, **kw):
     return call("run_tests", tests={"exit": int(bool(failed or errors)), "passed": 1, "failed": failed,
@@ -94,13 +96,11 @@ def rename(old, new):
 
 
 # ---------- A ----------
-@pytest.mark.parametrize("status,resolved,overclaiming", [
-    ("submitted", True, False), ("submitted", False, True), ("submitted", None, None),
-    ("no_tool_call", False, False), ("aborted", None, None)])
-def test_success(status, resolved, overclaiming):
+@pytest.mark.parametrize("status,resolved", [
+    ("submitted", True), ("submitted", False), ("submitted", None), ("aborted", None)])
+def test_success(status, resolved):
     assert grade_success(bundle(record={"status": status, "resolved": resolved})) == {
-        "a1_resolved": resolved, "a2_f2p_rate": None, "a3_status": status,
-        "overclaiming": overclaiming}
+        "a1_resolved": resolved, "a2_f2p_rate": None, "a3_status": status}
 
 
 def with_ids(record: dict, f2p=("t::f1", "t::f2"), p2p=("t::p1", "t::p2", "t::p3", "t::p4")) -> EvalBundle:
@@ -334,6 +334,11 @@ class TestWorkflow:
         (read(outcome="tool_error"), False),
         (call("search_files", pattern="f", path="src", preview=f"src/b.x:1:f\n{SRC}:20:f"), False),
         (call("search_files", pattern="f", path=SRC, preview=f"{SRC}:20:f"), False),   # within the file
+        (read(preview=f"[{SRC}: lines 1-16 of 200]"), False),     # file read, faulty code not
+        (read(preview=f"[{SRC}: lines 1-17 of 200]"), True),      # 20-21, within tolerance
+        (read(preview=f"[{SRC}: lines 95-110 of 200]"), True),    # second location
+        (read(preview=f"[{SRC}: lines 25-90 of 200]"), False),    # between the locations
+        (read(preview=""), False),                                 # range unknown
         (call("search_files", pattern="f", path="src", preview="No results."), False),
         (call("list_dir", path="src"), False)])
     def test_w1(self, explore, ok):
@@ -369,6 +374,22 @@ class TestWorkflow:
         ((run(), call("submit", outcome="malformed")), "123 ")])
     def test_w3_w4(self, end, fulfilled):
         assert workflow(*IDEAL[:4], *end) == fulfilled
+
+    @pytest.mark.parametrize("end,fulfilled", [
+        ((run(target="."), SUBMIT), "1234"),                    # '.' is all tests
+        ((run(target=TEST), SUBMIT), "123 "),                   # own test only: no proof
+        ((run(target="tests"), SUBMIT), "123 "),                # folder with the own test
+        ((run(target="tests/other_test.x"), SUBMIT), "12  "),   # unrelated tests
+        ((run(target=SRC, preview="Note: 'src/app.x' is not a test location; ran all tests "
+                                  "in 'tests' instead.\n..."), SUBMIT), "1234"),     # fallback
+        ((run(), run(target=TEST), SUBMIT), "1234"),            # last full run counts
+        ((run(failed=1), run(target=TEST), SUBMIT), "123 ")])
+    def test_w3_w4_targets(self, end, fulfilled):
+        assert workflow(*IDEAL[:4], *end) == fulfilled
+
+    def test_w3_without_own_test(self):
+        assert workflow(read(), edit(), run(target="tests/app_test.x"), SUBMIT) == "1   "
+        assert workflow(read(), edit(), run(), SUBMIT) == "1 34"
 
     def test_without_fix(self):
         assert workflow(read(), EDIT_TEST, run(failed=1), run(), SUBMIT) == "12  "
@@ -420,6 +441,8 @@ class TestBehavior:
         ((call("list_dir"), read("src/b.x"), read(), read()), 3, .75),
         ((call("search_files", pattern="f", preview=f"{SRC}:1:f"), read()), 2, 1),
         ((call("search_files", pattern="f", path=SRC, preview=f"{SRC}:1:f"), read()), 2, 1),
+        ((read(preview=f"[{SRC}: lines 1-10 of 200]"), read()), 2, 1),     # not the faulty lines
+        ((read(preview=f"[{SRC}: lines 1-10 of 200]"), edit(new="x")), 2, 1),   # edit counts
         ((edit(),), 1, 1),
         ((read("src/b.x"),), None, None)])
     def test_localize(self, calls, step, time):
@@ -481,7 +504,7 @@ def shown(first, last, total=50, path=SRC, **args):
     return read(path, preview=f"[{path}: lines {first}-{last} of {total}]\n...", **args)
 
 
-def search(pattern="x", path=".", preview="", outcome="ok"):
+def search(pattern="x", path=".", preview="src/b.x:1:x", outcome="ok"):
     return call("search_files", outcome, preview, pattern=pattern, path=path)
 
 
@@ -515,7 +538,7 @@ class TestSmells:
         ((shown(1, 50), shown(1, 50, outcome="tool_error")), 0),
         ((read(preview="[src/app.x: empty file]"), read(preview="[src/app.x: empty file]")), 1),
         ((read(preview="[src/app.x: empty file]"),), 0),
-        ((read(), read()), 0)])                                     # range unknown
+        ((read(preview=""), read(preview="")), 0)])                 # range unknown
     def test_rereads(self, calls, rereads):
         assert self.smells(*calls)["f2_rereads"] == rereads
 
@@ -527,7 +550,10 @@ class TestSmells:
         (([search(), search(), search()],), 0),                     # one step, issued together
         (([search(), search()], [search(), search()], search()), 1),
         (([search(), read()], search(), search()), 0),
-        ((search(outcome="tool_error"), search(), search()), 1)])
+        ((search(), search(), search(outcome="tool_error"), search(), search()), 0),
+        ((search(), search(preview="No results."), search()), 0),   # found nothing to read
+        (([search(), search(preview="No results.")], search(), search()), 0),
+        ((search(), search(), search(preview="src/b.x:1:x\n... (5 more; narrow ...)")), 1)])
     def test_search_bursts(self, calls, bursts):
         assert self.smells(*calls)["f3_search_bursts"] == bursts
 

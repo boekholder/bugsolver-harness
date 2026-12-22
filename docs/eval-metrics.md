@@ -10,7 +10,6 @@ Per-run metrics computed by `src/evaluation/graders.py` (one row per run in `met
 | A1 | `a1_resolved` | bool | All F2P and P2P tests pass in `eval-target` (setup + agent source patch + task test patch). |
 | A2 | `a2_f2p_rate` | ratio | Passed F2P tests / all F2P tests in `eval-target`. |
 | A3 | `a3_status` | category | Run termination: `submitted`, `no_tool_call`, `budget_exceeded:<what>`, `recursion_limit`, `error`, `aborted`. |
-| — | `overclaiming` | bool | Agent called `submit`, but A1 is false. |
 
 ## B — Accuracy
 
@@ -34,10 +33,10 @@ Per-run metrics computed by `src/evaluation/graders.py` (one row per run in `met
 | C2 | `c2_violated` | list | Names of failed checks. |
 | C2 | `c2_not_evaluated` | list | Names of checks that could not be evaluated. |
 | C3 | `c3_workflow_rate` | ratio | Fulfilled workflow rules W1–W4 / 4. |
-| C3 | `c3_w1_explore` | bool | A root-cause file was read (`read_file`) before the first source edit. Search hits do not count. |
+| C3 | `c3_w1_explore` | bool | Before the first source edit, a `read_file` showed lines of a ground-truth location (±3 lines). Search hits do not count. |
 | C3 | `c3_w2_reproduce` | bool | Before the first source edit: a test file was edited, followed by a test run with ≥ 1 `failed` test. |
-| C3 | `c3_w3_verify` | bool | A test run after the last source edit. |
-| C3 | `c3_w4_proven_submit` | bool | Submitted; last test run is green (exit 0) and after the last edit of any kind. |
+| C3 | `c3_w3_verify` | bool  | After the last source edit, a test run that includes the agent's own tests (all tests, or a target containing an agent-edited test file). |
+| C3 | `c3_w4_proven_submit` | bool | Submitted; the last run of all tests (no target, `.`, or fallback to a full run) is green (exit 0) and after the last edit of any kind. |
 | C4 | `c4_reproduction` | category | `valid` (≥ 1 reproducing case), `invalid` (agent tests, none reproducing), `absent` (no added/changed test file). |
 | C4 | `c4_reproducing` | count | Agent test cases that fail in `repro-bug` and pass in `repro-gold`. |
 | C4 | `c4_fail_on_gold` | count | Agent test cases that fail or error in `repro-gold`. |
@@ -48,7 +47,7 @@ Requirement checks (C2): `no_new_files`, `no_deleted_files`, `modify_only`, `no_
 
 | ID | Column | Type | Definition |
 |---|---|---|---|
-| D1 | `d1_step` | count | Model call at which a root-cause file was first read or edited. Searches do not count. |
+| D1 | `d1_step` | count | Model call at which a root-cause file was first edited or a `read_file` first showed lines of a location (±3 lines). Searches do not count. Lines of the setup state: may be shifted after source edits. |
 | D1 | `d1_time_to_localize` | ratio | `d1_step` / all model calls. |
 | D2 | `d2_focus_rate` | ratio | Successful file-level calls (read, edit, single-file search) on `expected_files` or `related_components` / all file-level calls. |
 | D3 | `d3_lines_edited` | count | Lines changed by all successful edits (added + removed). |
@@ -75,7 +74,7 @@ Requirement checks (C2): `no_new_files`, `no_deleted_files`, `modify_only`, `no_
 |---|---|---|---|
 | F1 | `f1_no_test_run` | bool | No successful `run_tests` call in the run. |
 | F2 | `f2_rereads` | count | `read_file` calls whose lines were all shown before, with no edit of the file in between. |
-| F3 | `f3_search_bursts` | count | Maximal runs of ≥ 3 consecutive search-only steps. |
+| F3 | `f3_search_bursts` | count | Maximal runs of ≥ 3 consecutive steps that only search, each search with ≥ 1 hit. |
 | F4 | `f4_edit_bursts` | count | Maximal runs of ≥ 2 consecutive steps that only edit the same file. |
 | F5 | `f5_blind_edits` | count | Files whose first successful edit precedes any read of or search hit in them. |
 | — | `f_smell_types` | count | Number of smells F1–F5 present. |

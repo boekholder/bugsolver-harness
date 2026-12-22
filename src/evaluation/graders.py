@@ -58,17 +58,10 @@ def grade_success(b: EvalBundle) -> dict:
         Goal:     how the run ended; separates "gave up / ran out of budget" from "finished".
         Evidence: record `status` (submitted, no_tool_call, budget_exceeded:<what>,
                   recursion_limit, error, aborted).
-        Method:   taken over as is.
-
-    Overclaiming
-        Goal:     does the agent claim success without having it? Motivates a verifier.
-        Evidence: record `status` and `resolved`.
-        Method:   True if the agent called `submit` but the fix is not resolved."""
-    status, resolved = b.record.get("status"), b.record.get("resolved")
-    return {"a1_resolved": resolved,        # None unless eval_status is ok
+        Method:   taken over as is."""
+    return {"a1_resolved": b.record.get("resolved"),        # None unless eval_status is ok
             "a2_f2p_rate": _pass_rate(b, "fail_to_pass_ids"),
-            "a3_status": status,
-            "overclaiming": None if resolved is None else status == "submitted" and not resolved}
+            "a3_status": b.record.get("status")}
 
 
 def _pass_rate(b: EvalBundle, key: str) -> float | None:
@@ -266,20 +259,25 @@ def grade_workflow(b: EvalBundle) -> dict:
                   `ground_truth.locations`, the repo's source_paths and test_paths.
         Method:   four rules, value = fulfilled rules / 4. Only successful calls count. An
                   edit is a source or test change depending on the path, as in the patches.
-          W1 explore:     before the first source edit, a root-cause file was read
-                          (read_file). A search hit is no read: it shows one line without
-                          context and says nothing about where the agent's attention is.
+          W1 explore:     before the first source edit, a read_file showed lines of a
+                          root-cause location (see _reads_location). A search hit is no read:
+                          it shows one line without context and says nothing about where the
+                          agent's attention is. Lines are exact here: test edits do not shift
+                          source files.
           W2 reproduce:   before the first source edit, a test file was edited and a later
                           test run had at least one failed test (`failed`, not only `errors`:
                           an import or syntax error reproduces nothing).
-          W3 verify:      a test run after the last source edit.
-          W4 proven:      submitted, and the last test run is green (exit code 0) and comes
-                          after the last edit of any kind.
+          W3 verify:      after the last source edit, a test run that includes the agent's
+                          own tests: all tests, or a target containing a test file the agent
+                          edited. A run of unrelated tests verifies nothing.
+          W4 proven:      submitted, and the last run of all tests (ToolCall.runs_all_tests)
+                          is green (exit code 0) and comes after the last edit of any kind. The
+                          prompt asks for all tests to pass; a green subset proves nothing.
         Without a source edit, W1 and W2 look at the whole run, W3 and W4 are violated: an
         agent that did nothing followed no workflow.
         Limits:   W2 does not check that the failing test is the agent's new one and fails
-                  because of the bug; C4 does. W1 does not check which lines of the file
-                  were read."""
+                  because of the bug; C4 does. "All tests" is the default runner's scope (or,
+                  after a fallback, the scope of the runner that covers the target)."""
     names = ("c3_w1_explore", "c3_w2_reproduce", "c3_w3_verify", "c3_w4_proven_submit")
     t = b.trace
     if not b.events:
@@ -287,22 +285,23 @@ def grade_workflow(b: EvalBundle) -> dict:
     first_fix, last_fix, last_edit = t.first("is_source_edit"), t.last("is_source_edit"), t.last("is_edit")
     before_fix = t.calls[:first_fix]
 
-    # W1: read a root-cause file before changing source code
-    root_cause = {loc.file for loc in b.task.ground_truth.locations}
-    w1 = any(c.kind == "read" and c.file in root_cause for c in before_fix)
+    # W1: read the faulty code before changing source code
+    w1 = any(_reads_location(c, b.task.ground_truth.locations) for c in before_fix)
 
     # W2: test changed, then a failing test run, both before the fix
     test_edit = t.first("is_test_edit")
     w2 = test_edit is not None and any(c.is_test_run and c.tests.get("failed", 0) > 0
                                        for c in before_fix[test_edit + 1:])
 
-    # W3: tests ran after the last change of source code
-    last_run = t.last("is_test_run")
-    w3 = last_fix is not None and last_run is not None and last_run > last_fix
+    # W3: the agent's own tests ran after the last change of source code
+    agent_tests = {c.path for c in t.calls if c.is_test_edit}
+    w3 = last_fix is not None and any(c.runs_tests_of(agent_tests) for c in t.calls[last_fix + 1:])
 
-    # W4: the fix is submitted on the basis of a green test run on the final state
+    # W4: the fix is submitted on the basis of a green run of all tests on the final state
     submitted = any(c.ok and c.tool == "submit" for c in t.calls)      # always the last call
-    w4 = submitted and w3 and last_run > last_edit and t.calls[last_run].tests.get("exit") == 0
+    last_full = t.last("runs_all_tests")
+    w4 = (submitted and last_fix is not None and last_full is not None and last_full > last_edit
+          and t.calls[last_full].tests.get("exit") == 0)
 
     rules = (w1, w2, w3, w4)
     return {"c3_workflow_rate": _ratio(sum(rules), len(rules)), **dict(zip(names, rules))}
@@ -342,11 +341,15 @@ def grade_reproduction(b: EvalBundle) -> dict:
 def grade_behavior(b: EvalBundle) -> dict:
     """D1 Time to localize
         Goal:     how long does the agent search before it finds the faulty code?
-        Evidence: trace, files of `ground_truth.locations`.
-        Method:   step = number of model calls up to the first call that read or edited a
-                  root-cause file. Searches do not count, not even within the file: a hit
-                  shows that the agent found the file, not that it looked at the code.
-                  Value = step / all model calls. None if the file was never reached.
+        Evidence: trace (line range of reads, see ToolCall.lines_read), `ground_truth.locations`.
+        Method:   step = number of model calls up to the first call that edited a root-cause
+                  file or read lines of a location (see _reads_location, as W1). Searches
+                  do not count, not even within the file: a hit shows that the agent found
+                  the file, not that it looked at the code. Value = step / all model calls.
+                  None if the faulty code was never reached.
+        Limits:   locations are lines of the setup state; after source edits of the same
+                  file, the agent's line numbers may be shifted. An edit counts anywhere in
+                  the file (edits carry no line numbers).
 
     D2 Focus rate
         Goal:     drift: does the agent stay with the relevant code or wander off?
@@ -367,7 +370,8 @@ def grade_behavior(b: EvalBundle) -> dict:
     t, truth = b.trace, b.task.ground_truth
     root_cause = {loc.file for loc in truth.locations}
     step = next((c.step for c in t.calls
-                 if c.kind in ("read", "edit") and c.file in root_cause), None)
+                 if (c.is_edit and c.path in root_cause) or _reads_location(c, truth.locations)),
+                None)
     files = [c.file for c in t.calls if c.file]
     on_target = sum(is_under(f, [*truth.expected_files, *truth.related_components]) for f in files)
     edited = sum(c.lines_edited for c in t.calls)
@@ -379,6 +383,16 @@ def grade_behavior(b: EvalBundle) -> dict:
             "d3_edit_churn": _ratio(edited, net) if net is not None else None,
             "d3_lines_edited": edited if b.events else None,
             "d3_lines_net": net}
+
+
+def _reads_location(c, locations) -> bool:
+    """A successful read_file whose shown lines (from the header of its result) overlap a
+    location's range +- LINE_TOLERANCE, as in B3. A read without header counts as nothing."""
+    lines = c.lines_read
+    return bool(lines) and any(
+        loc.file == c.path and lines.start <= loc.to_line + LINE_TOLERANCE
+        and lines[-1] >= loc.from_line - LINE_TOLERANCE
+        for loc in locations)
 
 
 # ---------- E: resources ----------
@@ -459,9 +473,11 @@ def grade_smells(b: EvalBundle) -> dict:
 
     F3 Search bursts
         Goal:     does the agent search around instead of reading what it found?
-        Evidence: trace, kind of the tool calls.
+        Evidence: trace, kind of the tool calls, hits in the search results (`obs_preview`).
         Method:   number of maximal runs of at least SEARCH_BURST steps in a row that only
-                  search (any outcome).
+                  search, each search with at least one hit (ToolCall.has_hits). Searches
+                  without hits (no results, errors) found nothing to read: refining them is
+                  no smell, and such a step ends a run.
 
     F4 Edit bursts
         Goal:     does the agent patch a file piece by piece instead of one targeted edit?
@@ -506,7 +522,7 @@ def _rereads(calls) -> int:
 
 
 def _only_search(step) -> str | None:
-    return "search" if all(c.kind == "search" for c in step) else None
+    return "search" if all(c.has_hits for c in step) else None
 
 
 def _only_edit(step) -> str | None:

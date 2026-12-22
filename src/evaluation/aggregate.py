@@ -36,8 +36,7 @@ SUBSETS = {"all": lambda m: True,
 # Main metrics of the thesis tables, shown by format_summary
 MAIN = ("a1_resolved", "b1_regression_in_scope", "b2_regression_out_of_scope",
         "b3_root_cause_coverage", "c1_scope_compliant", "c3_workflow_rate", "d2_focus_rate",
-        "e1_tokens_in", "e1_tokens_out", "e1_tokens_per_resolved", "e3_redundancy_rate",
-        "overclaiming")
+        "e1_tokens_in", "e1_tokens_out", "e1_tokens_per_resolved", "e3_redundancy_rate")
 RESAMPLES, CONFIDENCE, SEED = 2000, 0.95, 0
 
 
