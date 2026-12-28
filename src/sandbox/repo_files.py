@@ -84,23 +84,52 @@ class RepoFiles:
         return self.read_lines(path, max(1, first - context), last + context)
 
     # ---------- list ----------
-    def list_dir(self, path: str = ".") -> str:
+    MAX_LIST_DEPTH = 4
+
+    def list_dir(self, path: str = ".", depth: int = 2, limit: int = 150) -> str:
+        """Repo-relative paths of the files below `path`, up to `depth` levels deep.
+        Directories at the depth limit are collapsed to 'dir/ (N files)'. If there are more
+        than `limit` entries, the depth is reduced; at depth 1 the list is cut off."""
         p = self.policy.read(path)
         if not p.is_dir():
             raise SandboxError(f"Not a directory: {path}")
         rel = self.policy.rel(path)
         prefix = "" if rel == "." else rel + "/"
         specs = [] if rel == "." else [f":(top,literal){rel}"]
+        files = [f for f in visible_files(self.root, *specs, git_dir=self.git_dir)
+                 if self.policy.listable(f)]
+        if not files:
+            return "(empty)"
 
-        entries: dict[str, bool] = {}                       # name -> is_dir
-        for f in visible_files(self.root, *specs, git_dir=self.git_dir):
-            tail = f[len(prefix):]
-            name, sep, _ = tail.partition("/")
-            if self.policy.listable(prefix + name):
-                entries[name] = entries.get(name, False) or bool(sep)
+        requested = max(1, min(depth, self.MAX_LIST_DEPTH))
+        d = requested
+        while True:
+            entries = self._collapse(files, prefix, d)
+            if len(entries) <= limit or d == 1:
+                break
+            d -= 1
 
-        ordered = sorted(entries.items(), key=lambda kv: (not kv[1], kv[0]))   # dirs first
-        return "\n".join(n + ("/" if is_dir else "") for n, is_dir in ordered) or "(empty)"
+        lines = [e if n is None else f"{e}/ ({n} file{'s' if n != 1 else ''})"
+                 for e, n in entries[:limit]]
+        if d < requested:
+            lines.append(f"... (depth reduced to {d} because of size; list a subdirectory for more)")
+        if len(entries) > limit:
+            lines.append(f"... ({len(entries) - limit} more entries; list a subdirectory)")
+        return "\n".join(lines)
+
+    def _collapse(self, files: list[str], prefix: str, depth: int) -> list[tuple[str, int | None]]:
+        """(path, None) for files within `depth`, (dir, file count) for deeper directories."""
+        dirs: dict[str, int] = {}
+        out: list[tuple[str, int | None]] = []
+        for f in files:
+            parts = f[len(prefix):].split("/")
+            if len(parts) <= depth:
+                out.append((f, None))
+            else:                                           # files are listable, so their dirs are too
+                d = prefix + "/".join(parts[:depth])
+                dirs[d] = dirs.get(d, 0) + 1
+        out += dirs.items()
+        return sorted(out, key=lambda e: e[0].split("/"))
 
     # ---------- search ----------
     def search(self, pattern: str, path: str = ".", glob: str | None = None,

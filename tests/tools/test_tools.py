@@ -85,19 +85,53 @@ class TestReadFile:
 
 # ---------- list_dir ----------
 class TestListDir:
-    def test_root_shows_only_permitted_dirs_first(self, tools):
+    def test_root_default_depth_two(self, tools):
         out = call(tools, "list_dir").splitlines()
-        assert out == ["docs/", "src/", "tests/"]        # no secret/, no ignored build/
+        # no secret/, no ignored build/, no root files outside the permitted paths
+        assert out == ["docs/readme.md", "src/app.py", "src/util/ (1 file)", "tests/test_app.py"]
 
-    def test_subdir(self, tools):
-        assert call(tools, "list_dir", path="src").splitlines() == ["util/", "app.py"]
+    def test_depth_one_collapses_dirs(self, tools):
+        assert call(tools, "list_dir", depth=1).splitlines() == [
+            "docs/ (1 file)", "src/ (2 files)", "tests/ (1 file)"]
+
+    def test_subdir_paths_are_repo_relative(self, tools):
+        assert call(tools, "list_dir", path="src").splitlines() == [
+            "src/app.py", "src/util/helpers.txt"]
+
+    def test_depth_is_clamped(self, tools, host):
+        (host / "src/a/b/c/d/e").mkdir(parents=True)
+        (host / "src/a/b/c/d/e/deep.txt").write_text("x\n")
+        out = call(tools, "list_dir", path="src", depth=99)
+        assert "src/a/b/c/d/ (1 file)" in out.splitlines()
+        assert call(tools, "list_dir", path="src", depth=0) == call(tools, "list_dir", path="src", depth=1)
+
+    def test_too_many_entries_reduce_depth(self, sandbox, host):
+        for i in range(5):
+            (host / f"src/pkg{i}").mkdir()
+            (host / f"src/pkg{i}/f.txt").write_text("x\n")
+            (host / f"src/pkg{i}/g.txt").write_text("x\n")
+        # depth 2: 12 entries, depth 1: 7 (app.py, pkg0-4/, util/)
+        out = sandbox.files.list_dir("src", depth=2, limit=7).splitlines()
+        assert out[0] == "src/app.py" and "src/pkg0/ (2 files)" in out and len(out) == 8
+        assert out[-1].startswith("... (depth reduced to 1")
+
+    def test_truncated_at_depth_one(self, sandbox, host):
+        for i in range(5):
+            (host / f"src/f{i}.txt").write_text("x\n")
+        out = sandbox.files.list_dir("src", depth=1, limit=3).splitlines()
+        assert len(out) == 4 and out[-1] == "... (4 more entries; list a subdirectory)"
 
     def test_untracked_new_file_is_listed(self, tools, host):
         (host / "src" / "new.py").write_text("x = 1\n")
-        assert "new.py" in call(tools, "list_dir", path="src")
+        assert "src/new.py" in call(tools, "list_dir", path="src").splitlines()
 
     def test_not_a_directory(self, tools):
         assert "Not a directory" in call(tools, "list_dir", path="src/app.py")
+
+    def test_description_names_source_and_test_paths(self, tools):
+        desc = tools["list_dir"].description
+        assert "Source code: src" in desc and "Tests: tests" in desc
+        assert list(tools["list_dir"].args) == ["path", "depth"]
 
 
 # ---------- search_files ----------

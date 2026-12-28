@@ -48,10 +48,18 @@ def build_tools(sb: Sandbox, test_limits: OutputLimits = OutputLimits()) -> list
         Large files are truncated; the header shows the total line count."""
         return sb.files.read_lines(path, start, end)
 
-    @_agent_tool
-    def list_dir(path: str = ".") -> str:
-        """Lists the contents of a directory (relative to the repo root)."""
-        return sb.files.list_dir(path)
+    def list_dir(path: str = ".", depth: int = 2) -> str:
+        return sb.files.list_dir(path, depth)
+
+    layout = [f"{label}: {', '.join(paths)}" for label, paths in
+              (("Source code", sb.repo.source_paths), ("Tests", sb.repo.test_paths)) if paths]
+    list_dir.__doc__ = (
+            "Lists files below a directory as paths relative to the repo root, `depth` levels "
+            f"deep (default 2, max {sb.files.MAX_LIST_DEPTH}). Deeper directories are shown as "
+            "'dir/ (N files)'; list them to see their files."
+            + ("\n" + "\n".join(layout) if layout else "")
+    )
+    list_dir = _agent_tool(list_dir)
 
     @_agent_tool
     def search_files(pattern: str, path: str = ".", glob: str | None = None,

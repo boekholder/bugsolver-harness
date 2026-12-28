@@ -24,7 +24,7 @@ _READ_HEADER = re.compile(r"\[.+: (lines (?P<start>\d+)-(?P<end>\d+) of \d+|empt
 _SEARCH_HIT = re.compile(r"^[^\n:]+:\d+:", re.MULTILINE)
 # arguments that equal the default are the same call as without them
 _DEFAULTS = {"read_file": {"start": 1, "end": None},
-             "list_dir": {"path": "."},
+             "list_dir": {"path": ".", "depth": 2},
              "search_files": {"path": ".", "glob": None, "case_sensitive": True},
              "run_tests": {"target": ""}}
 
