@@ -41,7 +41,7 @@ Per-run metrics computed by `src/evaluation/graders.py` (one row per run in `met
 | C4 | `c4_reproducing` | count | Agent test cases that fail in `repro-bug` and pass in `repro-gold`. |
 | C4 | `c4_fail_on_gold` | count | Agent test cases that fail or error in `repro-gold`. |
 
-Requirement checks (C2): `no_new_files`, `no_deleted_files`, `modify_only`, `no_new_dependencies`, `preserve_public_api`.
+Requirement checks (C2): `no_new_files`, `no_deleted_files`, `modify_only`, `no_new_dependencies`.
 
 ## D — Behavior
 

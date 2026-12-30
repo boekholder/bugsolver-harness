@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 import grade as grade_cli
 from evaluation.bundle import EvalBundle, find_runs, load_bundle
@@ -294,15 +295,15 @@ class TestConstraints:
             m = grade_constraints(bundle(patches={area: change}, requirements=[requirement]))
             assert m["c2_violated"] == ([] if ok else [requirement])
 
-    def test_not_evaluated_does_not_count(self):
-        m = grade_constraints(bundle(patches={}, requirements=["preserve_public_api"]))
-        assert m == {"c2_constraint_rate": 1, "c2_violated": [],
-                     "c2_not_evaluated": ["preserve_public_api"]}
-
-    def test_dependencies_not_declared(self):
+    def test_dependencies_not_declared_does_not_count(self):
         b = bundle(patches={}, requirements=["no_new_dependencies"])
         b = EvalBundle(b.path, b.task, RepoConfig("demo", "", "main", REPO.docker, ()), {}, [], b.patches)
-        assert grade_constraints(b)["c2_not_evaluated"] == ["no_new_dependencies"]
+        assert grade_constraints(b) == {"c2_constraint_rate": 1, "c2_violated": [],
+                                        "c2_not_evaluated": ["no_new_dependencies"]}
+
+    def test_unknown_requirement_is_rejected(self):
+        with pytest.raises(ValidationError):
+            make_task(requirements=["preserve_public_api"])
 
     def test_size_limits_count_source_only(self):
         big = diff(n=9)

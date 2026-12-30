@@ -75,7 +75,6 @@ constraints:
   - src/math_utils/geometry.py
   - tests/test_geometry.py
   requirements:
-  - preserve_public_api
   - modify_only
   - no_new_dependencies
   - no_new_files

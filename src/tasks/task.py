@@ -106,9 +106,12 @@ class TaskEvaluation(_Model):
     pass_to_pass_tests: list[str] = []
     test_runner: str
 
+Requirement = Literal["no_new_files", "no_deleted_files", "modify_only", "no_new_dependencies"]
+
+
 class TaskConstraints(_Model):
     edit_scope: list[str]
-    requirements: list[str] = []
+    requirements: list[Requirement] = []
     max_changed_src_files: int
     max_changed_src_lines: int
 

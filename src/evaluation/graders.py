@@ -220,8 +220,7 @@ def grade_constraints(b: EvalBundle) -> dict:
                   count the source patch only (lines = added + removed). Value = passed
                   checks / checks that could be evaluated. `c2_violated` and
                   `c2_not_evaluated` name the checks.
-        Limits:   preserve_public_api needs tests to be checked without language-specific
-                  parsing (plan: `evaluation.api_tests`); until then it is not evaluated."""
+        Limits:   no_new_dependencies is not evaluated if the repo declares no dependency files."""
     if b.diffs is None:
         return dict.fromkeys(("c2_constraint_rate", "c2_violated", "c2_not_evaluated"))
     limits, source = b.task.constraints, b.diffs["source"]
@@ -236,8 +235,8 @@ def grade_constraints(b: EvalBundle) -> dict:
 
 
 def _requirement(name: str, changes: list[FileDiff], dependency_files: tuple[str, ...]) -> bool | None:
-    """True / False, or None if the requirement cannot be checked: unknown requirement,
-    preserve_public_api, or no_new_dependencies without declared dependency files."""
+    """True / False, or None if the requirement cannot be checked: no_new_dependencies without
+    declared dependency files."""
     status = {f.status for f in changes}        # a rename is a deleted and a new file
     match name:
         case "no_new_files":
