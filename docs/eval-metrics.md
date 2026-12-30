@@ -96,7 +96,7 @@ A step is one model call with its tool calls.
 |---|---|
 | `run_id`, `task_id`, `repetition` | Run identity. |
 | `agent`, `model`, `prompt`, `profile`, `seed` | Agent configuration. |
-| `repo`, `lang`, `category`, `root_cause_type`, `overall_complexity` | Task metadata from `task.yaml`. |
+| `repo`, `lang`, `category`, `root_cause_type`, `overall_difficulty`, `symptom_trap` | Task metadata from `task.yaml`. |
 | `eval_status` | Evaluation status (`ok`, `invalid`, or empty). |
 
 ## Aggregation (`summary.csv`)

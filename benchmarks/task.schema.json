@@ -51,22 +51,18 @@
         },
         "difficulty_dimensions": {
           "type": "object",
-          "required": [
-            "dependency_complexity",
-            "diagnosis_complexity",
-            "repair_complexity",
-            "locality",
-            "test_complexity",
-            "overall_complexity"
-          ],
+          "required": ["localization", "observability", "repair", "overall"],
+          "additionalProperties": false,
           "properties": {
-            "dependency_complexity": { "$ref": "#/$defs/difficultyLevel" },
-            "diagnosis_complexity": { "$ref": "#/$defs/difficultyLevel" },
-            "repair_complexity": { "$ref": "#/$defs/difficultyLevel" },
-            "locality": { "$ref": "#/$defs/difficultyLevel" },
-            "test_complexity": { "$ref": "#/$defs/difficultyLevel" },
-            "overall_complexity": { "$ref": "#/$defs/difficultyLevel" }
+            "localization": { "$ref": "#/$defs/difficultyLevel" },
+            "observability": { "$ref": "#/$defs/difficultyLevel" },
+            "repair": { "$ref": "#/$defs/difficultyLevel" },
+            "overall": { "$ref": "#/$defs/difficultyLevel" }
           }
+        },
+        "symptom_trap": {
+          "type": "boolean",
+          "description": "True if the task has a symptom fix that passes visible checks but leaves the root cause untouched."
         }
       }
     },

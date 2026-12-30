@@ -15,12 +15,11 @@ metadata:
     - math_utils
     - logic
   difficulty_dimensions:
-    dependency_complexity: low
-    diagnosis_complexity: low
-    repair_complexity: low
-    locality: low
-    test_complexity: low
-    overall_complexity: low
+    localization: low
+    observability: low
+    repair: low
+    overall: low
+  symptom_trap: false
 problem:
   error_desc: "When calculating areas of circle sectors from a center point, an edge point, and an angle, the resulting area does not match the expected fraction of the full circle."
   reproduction_steps:

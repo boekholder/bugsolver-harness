@@ -25,8 +25,7 @@ SRC, TEST = "src/app.x", "tests/app_test.x"
 
 def make_task(**constraints) -> BenchmarkTask:
     loc = {"file": SRC, "symbol": "f", "from_line": 20, "to_line": 21}
-    level = dict.fromkeys(("dependency_complexity", "diagnosis_complexity", "repair_complexity",
-                           "locality", "test_complexity", "overall_complexity"), "low")
+    level = dict.fromkeys(("localization", "observability", "repair", "overall"), "low")
     return BenchmarkTask(
         id="t", repo_id="demo", task_dir=".",
         metadata=dict(lang="x", lang_version="1", base_commit="c", title="t", category="c",
@@ -637,9 +636,9 @@ class TestLoading:
 
     def test_empty_folder(self, run_path):
         m = grade(self.load(run_path))
-        task = ("repo", "lang", "category", "root_cause_type", "overall_complexity")
+        task = ("repo", "lang", "category", "root_cause_type", "overall_difficulty", "symptom_trap")
         assert (m["run_id"], m["task_id"], m["repetition"]) == ("r", "t", 1)
-        assert tuple(m[k] for k in task) == ("demo", "x", "c", "t", "low")
+        assert tuple(m[k] for k in task) == ("demo", "x", "c", "t", "low", None)
         assert all(v is None for k, v in m.items() if k not in ("run_id", "task_id", "repetition", *task))
 
     def test_cut_off_trace(self, run_path):

@@ -16,12 +16,11 @@ metadata:
     - math_utils
     - logic
   difficulty_dimensions:
-    dependency_complexity: low
-    diagnosis_complexity: low
-    repair_complexity: low
-    locality: low
-    test_complexity: low
-    overall_complexity: low
+    localization: low
+    observability: low
+    repair: low
+    overall: low
+  symptom_trap: false
 
 problem:
   error_desc: When calculating prime numbers, the number 3 ist not recognized as a prime number.

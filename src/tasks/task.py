@@ -1,5 +1,6 @@
 from __future__ import annotations
 from pathlib import Path
+from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -37,13 +38,14 @@ def _render(value, level: int) -> list[str]:
     return [str(value)]
 
 
+Level = Literal["low", "medium", "high"]
+
+
 class DifficultyDimensions(_Model):
-    dependency_complexity: str
-    diagnosis_complexity: str
-    repair_complexity: str
-    locality: str
-    test_complexity: str
-    overall_complexity: str
+    localization: Level
+    observability: Level
+    repair: Level
+    overall: Level
 
 class TaskMetadata(_Model):
     lang: str
@@ -56,6 +58,7 @@ class TaskMetadata(_Model):
     category: str
     tags: list[str] = []
     difficulty_dimensions: DifficultyDimensions
+    symptom_trap: bool | None = None  # a symptom fix exists that leaves the root cause untouched
 
 class TaskProblem(_Model):
     error_desc: str

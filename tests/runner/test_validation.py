@@ -54,8 +54,7 @@ metadata:
   base_commit: {commit}
   title: t
   category: c
-  difficulty_dimensions: {{dependency_complexity: low, diagnosis_complexity: low, repair_complexity: low,
-    locality: low, test_complexity: low, overall_complexity: low}}
+  difficulty_dimensions: {{localization: low, observability: low, repair: low, overall: low}}
 problem: {{error_desc: e, actual_behavior: a, expected_behavior: b}}
 ground_truth:
   description: d

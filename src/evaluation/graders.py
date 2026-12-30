@@ -589,7 +589,7 @@ def grade(b: EvalBundle) -> dict:
            "profile": agent.get("profile"), "seed": agent.get("seed"),
            "repo": b.task.repo_id, "lang": meta.lang, "category": meta.category,
            "root_cause_type": b.task.ground_truth.root_cause.type,
-           "overall_complexity": meta.difficulty_dimensions.overall_complexity,
+           "overall_difficulty": meta.difficulty_dimensions.overall, "symptom_trap": meta.symptom_trap,
            "eval_status": b.record.get("eval_status")}
     for grader in GRADERS:
         out |= grader(b)

@@ -16,12 +16,11 @@ metadata:
     - logic
     - component_interaction
   difficulty_dimensions:
-    dependency_complexity: medium
-    diagnosis_complexity: medium
-    repair_complexity: low
-    locality: low
-    test_complexity: high
-    overall_complexity: medium
+    localization: medium
+    observability: medium
+    repair: low
+    overall: medium
+  symptom_trap: false
 problem:
   error_desc:
     "The path analysis helper that summarizes how sharply a 2D path changes direction reports
