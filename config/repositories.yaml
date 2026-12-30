@@ -30,3 +30,36 @@ repositories:
           env: {} # env vars for reporters configured that way, e.g. JEST_JUNIT_OUTPUT_FILE: "{report}"
           path: "{report}" # or a glob relative to cwd for fixed output dirs, e.g. target/surefire-reports/TEST-*.xml (add it to ignore_patterns)
     task_registry: benchmarks/math-problems/tasks/task_registry.yaml
+
+
+  - id: order-fulfillment-service
+    url: https://github.com/boekholder/order-fulfillment-service.git
+    default_branch: main
+    submodules: false
+    docker:
+      dockerfile: benchmarks/order-fulfillment-service/docker/Dockerfile
+      context: benchmarks/order-fulfillment-service/docker
+      compose_file: null
+      image: bugfix-order-fulfillment-py314:latest
+    source_paths: [src]
+    test_paths: [tests]
+    editable_paths:
+      - src
+      - tests
+    readonly_paths: []
+    ignore_patterns: []
+    dependency_files: [pyproject.toml, uv.lock, .python-version]
+    test_runners:
+      - name: unit-all
+        description: execute unit, integration and property-based tests via pytest
+        command: ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+        target_args: ["{target}"]
+        timeout_s: 300
+        cwd: order-fulfillment-service
+        scope: tests
+        report:
+          format: junit
+          args: ["--junitxml={report}", "-o", "junit_family=xunit1"]
+          env: {}
+          path: "{report}"
+    task_registry: benchmarks/order-fulfillment-service/tasks/task_registry.yaml
