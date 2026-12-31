@@ -31,7 +31,6 @@ problem:
   constraints:
     - Following any changes to the primality check, every number must still be correctly identified as either a prime number or a non-prime number.
   evidence: []
-  hints: []
 
 ground_truth:
   description: is_prime function lacks correct recognition of prime numbers 2 and 3, therefore is_prime(3) returns False

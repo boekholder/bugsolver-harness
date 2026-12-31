@@ -67,7 +67,6 @@ class TaskProblem(_Model):
     expected_behavior: str
     constraints: list[str] = []
     evidence: list[str] = []
-    hints: list[str] = []
 
 class TaskRootCause(_Model):
     type: str

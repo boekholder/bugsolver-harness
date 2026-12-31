@@ -30,7 +30,6 @@ problem:
   constraints:
     - "Preserve existing behavior of surrounding geometric distance, circle area, and angle conversion helpers."
   evidence: []
-  hints: []
 ground_truth:
   description: "sector_area_from_points mixes angular units by dividing angle_degrees directly by 2.0 * math.pi instead of computing the sector fraction in consistent units."
   root_cause:

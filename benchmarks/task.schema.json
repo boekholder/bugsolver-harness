@@ -74,8 +74,7 @@
         "actual_behavior",
         "expected_behavior",
         "constraints",
-        "evidence",
-        "hints"
+        "evidence"
       ],
       "properties": {
         "error_desc": { "type": "string" },
@@ -90,10 +89,6 @@
           "items": { "type": "string" }
         },
         "evidence": {
-          "type": "array",
-          "items": { "type": "string" }
-        },
-        "hints": {
           "type": "array",
           "items": { "type": "string" }
         }

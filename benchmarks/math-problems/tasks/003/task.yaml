@@ -47,7 +47,6 @@ problem:
     - "The public interface and the result format of the path analysis helper must stay unchanged."
     - "The behavior of the other math utilities must not change."
   evidence: []
-  hints: []
 ground_truth:
   description: "In turn_angle_summary, the cosine of the angle between consecutive segments is clamped to
     [0.0, 1.0] instead of [-1.0, 1.0] before acos is applied. Every negative cosine (turn > 90°)
