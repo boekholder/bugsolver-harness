@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         repos=repos,
         project_root=root,
         run_root=root / "runs",
-        run_name="react",
+        run_name="single",
         agent_factory=lambda repetition: ReActAgent(selected_profile, seed_offset=repetition - 1,
                                                     seed=args.seed))
 

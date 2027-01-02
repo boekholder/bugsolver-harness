@@ -50,7 +50,7 @@ class ReActAgent:
 
     def describe(self) -> dict:
         p = self.profile
-        return {"agent": "react-single-graph", "profile": p.name, "model": p.model,
+        return {"agent": "single-agent", "profile": p.name, "model": p.model,
                 "prompt": PROMPT, "temperature": p.temperature, "seed": p.seed}
 
     # ---------- Graph ----------
