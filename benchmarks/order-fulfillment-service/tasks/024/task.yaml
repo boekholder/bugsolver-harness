@@ -1,0 +1,130 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-price-change-other-worker
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A price change made through one worker does not reach orders placed through another worker.
+  category: event_integration
+  tags:
+    - pricing
+    - wrong_key
+    - outbox_event
+    - concurrency
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: low
+    overall: high
+  symptom_trap: false
+
+problem:
+  error_desc: The service runs as several workers on one database. Each worker keeps the list prices it has read in memory.
+    When a price is changed through one worker, another worker must use the new price once it has dispatched the outbox. Instead
+    a worker that had read the item's price before keeps charging the old price after dispatching, until it is restarted.
+    The worker that changed the price uses the new price at once.
+  reproduction_steps:
+    - Given two fresh instances of the service, worker 1 and worker 2, that share one empty database; the clock reads 2026-03-02T09:30:00Z
+      and only moves where a step says "at …"
+    - 'And through worker 1: `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And through worker 1: `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And through worker 1: `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names":
+      ["wood"]}`'
+    - 'And through worker 1: `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams":
+      6400, "dimensions": {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And through worker 1: `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority":
+      10, "valid_from": "2026-01-01T00:00:00Z"}`'
+    - 'And through worker 1: `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency":
+      "EUR"}}`'
+    - 'And through worker 1: `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And through worker 1: `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And through worker 1: `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And through worker 1: `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days":
+      1}`'
+    - 'And through worker 2: `GET /prices/CHAIR-OAK?currency=EUR` → 49.90 EUR'
+    - 'And through worker 1: `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "44.90", "currency":
+      "EUR"}}`'
+    - 'And through worker 2: `POST /admin/outbox/dispatch` → `{"dispatched": 4, "retrying": 0, "dead": 0, "deferred": 0}`'
+    - 'When through worker 2: `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination":
+      "DE-EAST"}`'
+  actual_behavior: '`201`, line 1: `unit_price` 49.90, `net` 99.80, `tax` 18.96, `gross` 118.76 EUR.'
+  expected_behavior: '`201`, line 1: `unit_price` 44.90, `net` 89.80, `tax` 17.06, `gross` 106.86 EUR.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The reaction to pricing.price_changed evicts the cache entry under the aggregate id of the event instead of
+    the SKU from its payload, so other workers keep charging the old price from their in-process cache.
+  root_cause:
+    type: wrong_reference
+    description: The price cache is invalidated with the aggregate id of the event instead of the SKU in the payload.
+  locations:
+    - file: src/order_fulfillment/services/pricing.py
+      symbol: PricingService.handle_event
+      from_line: 203
+      to_line: 203
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/services/price_cache.py
+    - src/order_fulfillment/api/pricing.py
+    - src/order_fulfillment/domain/pricing
+    - src/order_fulfillment/events
+    - src/order_fulfillment/api/outbox.py
+  expected_files:
+    - src/order_fulfillment/services/pricing.py
+    - tests/events/test_handlers.py
+    - tests/services/test_pricing_cache.py
+  expected_symbols:
+    - PricingService.handle_event
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/events/test_handlers.py::TestPriceCache::test_price_change_by_another_instance_reaches_the_cache_once_events_are_dispatched
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_price_change_by_another_instance_is_visible_after_its_event_is_handled
+  pass_to_pass_tests:
+    - tests/events/test_handlers.py::TestPriceCache::test_bundle_change_reaches_the_cache_once_events_are_dispatched
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_keeps_agreed_prices_when_list_price_changes_afterwards
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_repeated_price_lookup_is_served_from_cache
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_bundle_lookup_caches_bundle_prices_components_and_component_prices
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_quote_reuses_prices_cached_by_earlier_lookups
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_cached_prices_still_follow_list_periods_as_time_passes
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_set_price_makes_new_price_visible_at_once_and_keeps_other_items_cached
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_bundle_change_is_visible_after_its_event_is_handled
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_handle_event_keeps_cache_for_unrelated_events
+    - tests/services/test_pricing_service.py::TestSetPrice::test_set_price_returns_list_price_and_writes_event_without_previous_price
+    - tests/services/test_pricing_service.py::TestSetPrice::test_set_price_replaces_price_and_reports_previous_price_in_event
+    - tests/services/test_pricing_service.py::TestSetPrice::test_set_price_accepts_bundle_sku
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/services/pricing.py
+    - tests/events/test_handlers.py
+    - tests/services/test_pricing_cache.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 12

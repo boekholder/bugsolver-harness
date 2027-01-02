@@ -1,0 +1,105 @@
+{
+  "task_id": "ofs-category-report-join",
+  "ok": true,
+  "validated_at": "2027-01-02T15:32:09+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1378,
+      "failed": 9
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 9
+    },
+    "select-p2p": {
+      "passed": 10
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.api.test_reporting_api.TestCategoryEndpoint::test_get_sales_by_category_returns_the_rolled_up_category_tree",
+    "tests.persistence.test_reporting_queries.TestCategoryFigures::test_category_figures_give_units_sales_and_refunds_of_items_filed_directly_under_each_category",
+    "tests.persistence.test_reporting_queries.TestCategoryFigures::test_category_figures_count_a_line_once_however_often_it_was_refunded",
+    "tests.services.test_reporting_service.TestCategoryReport::test_category_report_rolls_line_sales_and_refunds_up_the_category_tree",
+    "tests.services.test_reporting_service.TestCategoryReport::test_category_report_in_utc_leaves_out_the_payment_captured_before_the_window",
+    "tests.services.test_reporting_service.TestCategoryReport::test_category_report_total_matches_the_sales_report_total[Europe/Berlin]",
+    "tests.services.test_reporting_service.TestCategoryReport::test_category_report_total_matches_the_sales_report_total[UTC]",
+    "tests.services.test_reporting_service.TestCategoryReport::test_category_report_total_matches_the_sales_report_total[America/New_York]",
+    "tests.services.test_reporting_service.TestCategoryReport::test_category_report_total_matches_the_sales_report_total[Asia/Tokyo]"
+  ],
+  "pass_to_pass_ids": [
+    "tests.persistence.test_reporting_queries.TestCategoryFigures::test_category_figures_list_categories_that_only_had_refunds_in_the_window",
+    "tests.persistence.test_reporting_queries.TestCategoryFigures::test_category_figures_are_empty_for_a_currency_without_orders",
+    "tests.persistence.test_reporting_queries.TestCouponSales::test_coupon_sales_count_each_payment_once_whatever_the_number_of_order_lines",
+    "tests.persistence.test_reporting_queries.TestCouponSales::test_coupon_sales_leave_out_declined_payments_and_other_currencies",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_in_utc_moves_payments_made_before_midnight_in_utc_to_the_earlier_day",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_groups_days_into_weeks",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_covers_only_orders_in_the_requested_currency",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_is_all_zero_for_a_currency_nobody_paid_in",
+    "tests.services.test_reporting_service.TestCategoryReport::test_category_report_is_empty_when_nothing_happened_in_the_window"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "78dca4ecb3b58c9739e8aa56c8bb620023fc8f66ae2c49fa086a5591c88ed6c7",
+      "test_patch": "d449b060f539a0c65d2846865447d41e4243f371955899f5e1aac4379436f675",
+      "gold_patch": "3e5f9bd5b45d95842a436c52a0303c69c7d48c4d40bc37e7c9c24d8e1977de6d"
+    },
+    "fail_to_pass_tests": [
+      "tests/api/test_reporting_api.py::TestCategoryEndpoint::test_get_sales_by_category_returns_the_rolled_up_category_tree",
+      "tests/persistence/test_reporting_queries.py::TestCategoryFigures::test_category_figures_give_units_sales_and_refunds_of_items_filed_directly_under_each_category",
+      "tests/persistence/test_reporting_queries.py::TestCategoryFigures::test_category_figures_count_a_line_once_however_often_it_was_refunded",
+      "tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_rolls_line_sales_and_refunds_up_the_category_tree",
+      "tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_in_utc_leaves_out_the_payment_captured_before_the_window",
+      "tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_total_matches_the_sales_report_total[Europe/Berlin]",
+      "tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_total_matches_the_sales_report_total[UTC]",
+      "tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_total_matches_the_sales_report_total[America/New_York]",
+      "tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_total_matches_the_sales_report_total[Asia/Tokyo]"
+    ],
+    "pass_to_pass_tests": [
+      "tests/persistence/test_reporting_queries.py::TestCategoryFigures::test_category_figures_list_categories_that_only_had_refunds_in_the_window",
+      "tests/persistence/test_reporting_queries.py::TestCategoryFigures::test_category_figures_are_empty_for_a_currency_without_orders",
+      "tests/persistence/test_reporting_queries.py::TestCouponSales::test_coupon_sales_count_each_payment_once_whatever_the_number_of_order_lines",
+      "tests/persistence/test_reporting_queries.py::TestCouponSales::test_coupon_sales_leave_out_declined_payments_and_other_currencies",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_in_utc_moves_payments_made_before_midnight_in_utc_to_the_earlier_day",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_groups_days_into_weeks",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_covers_only_orders_in_the_requested_currency",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_is_all_zero_for_a_currency_nobody_paid_in",
+      "tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_is_empty_when_nothing_happened_in_the_window"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

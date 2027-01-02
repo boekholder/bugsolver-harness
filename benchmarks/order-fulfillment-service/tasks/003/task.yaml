@@ -1,0 +1,124 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-tariff-equal-price
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A shipping tariff with two equally priced weight brackets is rejected.
+  category: validation
+  tags:
+    - shipping
+    - off_by_one_boundary
+  difficulty_dimensions:
+    localization: low
+    observability: low
+    repair: low
+    overall: low
+  symptom_trap: false
+
+problem:
+  error_desc: A heavier weight bracket must not be cheaper than a lighter one, but it may cost the same. Setting a tariff
+    in which two neighbouring brackets have the same price fails.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'When `PUT /shipping/tariff` `{"brackets": [{"max_grams": 2000, "price": {"amount": "4.90", "currency": "EUR"}}, {"max_grams":
+      5000, "price": {"amount": "4.90", "currency": "EUR"}}, {"max_grams": 10000, "price": {"amount": "7.90", "currency":
+      "EUR"}}]}`'
+  actual_behavior: '`422` `{"error": "invalid_shipping_setup", "message": "the bracket up to 5000 g is cheaper than a lighter
+    one"}`'
+  expected_behavior: '`200`, the response lists the three brackets ordered by weight (2000 g: 4.90, 5000 g: 4.90, 10000 g:
+    7.90 EUR). A tariff in which a heavier bracket is really cheaper is still rejected with `422`.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The tariff validation rejects a heavier weight bracket that costs the same as the lighter one, although only
+    a heavier bracket that is really cheaper is invalid.
+  root_cause:
+    type: incorrect_condition
+    description: The price comparison uses <= instead of <, so equal prices count as cheaper.
+  locations:
+    - file: src/order_fulfillment/domain/shipping/parcel.py
+      symbol: parse_tariff
+      from_line: 94
+      to_line: 94
+  related_components:
+    - src/order_fulfillment/api/shipping.py
+    - src/order_fulfillment/services/shipping.py
+    - src/order_fulfillment/domain/shipping
+    - src/order_fulfillment/persistence/shipping.py
+  expected_files:
+    - src/order_fulfillment/domain/shipping/parcel.py
+    - tests/api/test_shipping_api.py
+    - tests/domain/shipping/test_parcel.py
+  expected_symbols:
+    - parse_tariff
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 60
+  max_tokens: 2000000
+  timeout_s: 1800
+  max_model_calls: 80
+  max_tool_calls: 150
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_accepts_equal_prices_for_neighbouring_brackets
+    - tests/domain/shipping/test_parcel.py::test_price_for_never_charges_a_heavier_parcel_less
+    - tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_accepts_neighbouring_brackets_with_the_same_price
+  pass_to_pass_tests:
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_orders_brackets_by_weight
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_accepts_a_free_bracket
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets0-at
+      least one weight bracket]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets1-positive
+      integers]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets2-positive
+      integers]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets3-must
+      be in EUR]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets4-must
+      not be negative]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets5-more
+      than once]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets6-cheaper
+      than a lighter one]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[1-490]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[2000-490]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[2001-890]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[10000-890]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[10001-1590]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[31500-1590]
+    - tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_raises_parcel_too_heavy_when_weight_exceeds_the_heaviest_bracket
+    - tests/services/test_shipping_service.py::TestTariffAndHolidays::test_set_tariff_replaces_the_price_list_ordered_by_weight
+    - tests/services/test_shipping_service.py::TestTariffAndHolidays::test_set_tariff_raises_invalid_setup_and_keeps_the_old_tariff_when_prices_are_in_another_currency
+    - tests/services/test_shipping_service.py::TestPlanParcel::test_plan_parcel_raises_parcel_too_heavy_when_no_bracket_fits
+    - tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_replaces_the_brackets_and_get_returns_them_by_weight
+    - tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_returns_422_when_a_heavier_bracket_is_cheaper
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/shipping/parcel.py
+    - tests/api/test_shipping_api.py
+    - tests/domain/shipping/test_parcel.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

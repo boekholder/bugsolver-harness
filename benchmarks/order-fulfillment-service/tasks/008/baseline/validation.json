@@ -1,0 +1,133 @@
+{
+  "task_id": "ofs-order-discount-split",
+  "ok": true,
+  "validated_at": "2027-01-02T15:22:17+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1379,
+      "failed": 8
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 8
+    },
+    "select-p2p": {
+      "passed": 25
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.api.test_pricing_api.TestQuoteEndpoint::test_post_quote_applies_coupon_order_discount_and_splits_it_across_lines",
+    "tests.domain.orders.test_model.TestPlace::test_place_freezes_every_quote_line_with_its_discounts_and_tax",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_order_discount_is_computed_on_lines_after_line_discounts",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount",
+    "tests.domain.pricing.test_quote.TestInvariants::test_quote_totals_are_consistent_and_order_shares_add_up",
+    "tests.domain.pricing.test_quote.TestInvariants::test_order_discount_share_of_each_line_is_within_one_cent_of_its_exact_share",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_applies_coupon_and_stores_its_code",
+    "tests.api.test_orders_api::test_post_orders_splits_order_discount_in_proportion_to_the_line_amounts"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_orders_api::test_post_orders_applies_coupon_to_the_totals",
+    "tests.api.test_pricing_api.TestQuoteEndpoint::test_post_quote_returns_lines_totals_and_taxes",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_splits_evenly_divisible_amount_exactly",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_gives_leftover_cent_to_earliest_part_on_equal_remainders",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_gives_leftover_cents_to_largest_remainders_not_to_first_parts",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_respects_ratio_weights",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_gives_nothing_to_zero_ratio",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_splits_negative_amount_like_its_absolute_value",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_keeps_currency_on_every_part",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_raises_value_error_when_ratios_are_invalid[ratios0-must not be empty]",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_raises_value_error_when_ratios_are_invalid[ratios1-must not all be zero]",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_raises_value_error_when_ratios_are_invalid[ratios2-non-negative integers]",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_parts_always_sum_to_original_amount",
+    "tests.domain.common.test_money.TestAllocate::test_allocate_each_part_is_less_than_one_cent_away_from_exact_share",
+    "tests.domain.pricing.test_quote.TestWithoutDiscounts::test_quote_prices_each_line_and_adds_tax_per_line",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_order_discount_shares_add_up_exactly_when_rounding_each_line_would_not",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_order_discount_share_follows_line_amounts_by_largest_remainder",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_order_minimum_is_checked_against_subtotal_after_line_discounts",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_coupon_discount_applies_only_when_coupon_is_given",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_coupon_line_discount_applies_only_when_coupon_is_given",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_fixed_line_discount_counts_once_per_unit_and_never_exceeds_the_line",
+    "tests.services.test_pricing_quotes.TestQuote::test_quote_splits_order_discount_across_lines_and_taxes_the_rest",
+    "tests.services.test_pricing_quotes.TestCoupons::test_quote_applies_coupon_discount_when_coupon_is_given"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "b18843d4002fc6660b77a5c28f8d8acb77def27a13c830f90d28d1fde87b3ec1",
+      "test_patch": "e4b2db7f32dd48c620171f36299b340b028177c04cebc7c1e55dd828021caa52",
+      "gold_patch": "103d2002d776bc9e14a4edf0944f6095445aade73d329187f80f7988b5dc7658"
+    },
+    "fail_to_pass_tests": [
+      "tests/api/test_pricing_api.py::TestQuoteEndpoint::test_post_quote_applies_coupon_order_discount_and_splits_it_across_lines",
+      "tests/domain/orders/test_model.py::TestPlace::test_place_freezes_every_quote_line_with_its_discounts_and_tax",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_is_computed_on_lines_after_line_discounts",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount",
+      "tests/domain/pricing/test_quote.py::TestInvariants::test_quote_totals_are_consistent_and_order_shares_add_up",
+      "tests/domain/pricing/test_quote.py::TestInvariants::test_order_discount_share_of_each_line_is_within_one_cent_of_its_exact_share",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_applies_coupon_and_stores_its_code",
+      "tests/api/test_orders_api.py::test_post_orders_splits_order_discount_in_proportion_to_the_line_amounts"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_orders_api.py::test_post_orders_applies_coupon_to_the_totals",
+      "tests/api/test_pricing_api.py::TestQuoteEndpoint::test_post_quote_returns_lines_totals_and_taxes",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_splits_evenly_divisible_amount_exactly",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_gives_leftover_cent_to_earliest_part_on_equal_remainders",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_gives_leftover_cents_to_largest_remainders_not_to_first_parts",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_respects_ratio_weights",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_gives_nothing_to_zero_ratio",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_splits_negative_amount_like_its_absolute_value",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_keeps_currency_on_every_part",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_raises_value_error_when_ratios_are_invalid[ratios0-must not be empty]",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_raises_value_error_when_ratios_are_invalid[ratios1-must not all be zero]",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_raises_value_error_when_ratios_are_invalid[ratios2-non-negative integers]",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_parts_always_sum_to_original_amount",
+      "tests/domain/common/test_money.py::TestAllocate::test_allocate_each_part_is_less_than_one_cent_away_from_exact_share",
+      "tests/domain/pricing/test_quote.py::TestWithoutDiscounts::test_quote_prices_each_line_and_adds_tax_per_line",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_shares_add_up_exactly_when_rounding_each_line_would_not",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_share_follows_line_amounts_by_largest_remainder",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_order_minimum_is_checked_against_subtotal_after_line_discounts",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_coupon_discount_applies_only_when_coupon_is_given",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_coupon_line_discount_applies_only_when_coupon_is_given",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_fixed_line_discount_counts_once_per_unit_and_never_exceeds_the_line",
+      "tests/services/test_pricing_quotes.py::TestQuote::test_quote_splits_order_discount_across_lines_and_taxes_the_rest",
+      "tests/services/test_pricing_quotes.py::TestCoupons::test_quote_applies_coupon_discount_when_coupon_is_given"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

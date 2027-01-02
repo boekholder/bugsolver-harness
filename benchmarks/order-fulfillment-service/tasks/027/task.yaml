@@ -1,0 +1,191 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-item-and-bundle-stock
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: An order with a variant on its own and inside a bundle reserves too few units.
+  category: calculation
+  tags:
+    - catalog
+    - overwrite_instead_of_sum
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: low
+    overall: high
+  symptom_trap: true
+
+problem:
+  error_desc: 'When ordered items need the same variant, for example a chair on its own and a bundle that contains a chair,
+    the units needed by all items must be added up wherever items are resolved into the variants to pick: for the stock reserved
+    for an order and for resolving items without ordering (`POST /items/explode`). Instead only the units of one item count;
+    the order reserves one chair too few.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /products` `{"code": "LAMP", "name": "Lamp", "category_code": "FURNITURE", "attribute_names": []}`'
+    - 'And `POST /products/LAMP/variants` `{"sku": "LAMP-BRASS", "attributes": {}, "weight_grams": 1800, "dimensions": {"length_mm":
+      300, "width_mm": 300, "height_mm": 600}}`'
+    - 'And `PUT /price-lists/STANDARD/prices/LAMP-BRASS` `{"unit_price": {"amount": "30.00", "currency": "EUR"}}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "LAMP-BRASS", "quantity": 10}`'
+    - 'And `POST /bundles` `{"sku": "SET-READING", "name": "Reading corner", "category_code": "FURNITURE", "components": [{"sku":
+      "CHAIR-OAK", "quantity": 1}, {"sku": "LAMP-BRASS", "quantity": 1}]}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 1}, {"sku": "SET-READING", "quantity": 1}], "currency":
+      "EUR", "destination": "DE-EAST"}`'
+    - When `GET /stock/CHAIR-OAK`
+  actual_behavior: '`200`, WH-NORTH `on_hand` 10, `reserved` 1, `available` 9; `total_available` 9. `POST /items/explode`
+    with the same items lists CHAIR-OAK 1, LAMP-BRASS 1.'
+  expected_behavior: '`200`, WH-NORTH `on_hand` 10, `reserved` 2, `available` 8; `total_available` 8. `POST /items/explode`
+    lists CHAIR-OAK 2, LAMP-BRASS 1.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: Resolving several items into variants overwrites the units of a variant that several items need instead of
+    adding them up, so an order with a variant on its own and inside a bundle reserves too few units.
+  root_cause:
+    type: incorrect_computation
+    description: The units of a variant are assigned instead of added to the running total.
+  locations:
+    - file: src/order_fulfillment/domain/catalog/composition.py
+      symbol: explode
+      from_line: 34
+      to_line: 34
+  related_components:
+    - src/order_fulfillment/api/inventory.py
+    - src/order_fulfillment/services/inventory.py
+    - src/order_fulfillment/domain/inventory
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/api/catalog.py
+    - src/order_fulfillment/services/catalog.py
+  expected_files:
+    - src/order_fulfillment/domain/catalog/composition.py
+    - tests/api/test_catalog_api.py
+    - tests/api/test_shipping_api.py
+    - tests/domain/catalog/test_composition.py
+    - tests/events/test_handlers.py
+    - tests/services/test_catalog_bundles.py
+    - tests/services/test_order_placement.py
+    - tests/services/test_shipments.py
+  expected_symbols:
+    - explode
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_variant_quantities_summed_over_bundles_and_single_items
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipping_plan_lists_one_parcel_per_warehouse
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_returns_201_with_the_dispatched_parcel
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_promises_delivery_after_a_holiday
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipping_plan_serves_the_rest_from_the_warehouse_that_covers_most_of_it
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_moves_the_order_to_partially_shipped_and_shows_shipped_parts
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_deliver_marks_parcel_delivered_and_the_order_once_every_parcel_is_in
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_deliver_returns_409_when_parcel_was_delivered_already
+    - tests/domain/catalog/test_composition.py::TestExplode::test_explode_adds_up_variants_needed_by_several_items
+    - tests/domain/catalog/test_composition.py::TestCompositionProperties::test_explode_equals_sum_of_single_expansions
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_only_the_unshipped_goods
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_at_most_what_is_left_on_each_line
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancellation_of_a_partially_shipped_order_delivered_twice_refunds_only_once
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_sums_variants_over_bundles_and_single_items
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_variants_inside_bundles_but_keeps_bundle_as_order_line
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_one_parcel_per_warehouse_in_code_order
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_parcels_for_an_order_that_is_not_paid_yet
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_leaves_out_warehouses_that_have_shipped
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day
+    - tests/services/test_shipments.py::TestShip::test_ship_dispatches_the_warehouses_reserved_units_as_one_planned_parcel
+    - tests/services/test_shipments.py::TestShip::test_ship_records_the_units_on_the_order_lines_and_leaves_order_partially_shipped
+    - tests/services/test_shipments.py::TestShip::test_ship_takes_the_units_out_of_the_warehouse_and_fulfills_its_reservation_lines
+    - tests/services/test_shipments.py::TestShip::test_ship_writes_order_reservation_and_shipment_events_in_that_order
+    - tests/services/test_shipments.py::TestShip::test_ship_of_the_last_warehouse_completes_order_and_reservation
+    - tests/services/test_shipments.py::TestShip::test_ship_raises_nothing_to_ship_and_changes_nothing_when_warehouse_has_shipped_already
+    - tests/services/test_shipments.py::TestShip::test_ship_is_rejected_and_changes_nothing_when_order_is_not_paid
+    - tests/services/test_shipments.py::TestShip::test_ship_after_the_warehouse_cutoff_promises_delivery_from_the_next_business_day
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_records_the_arrival_and_writes_delivered_event
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_partially_shipped_order_while_units_are_still_in_the_warehouse
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_shipped_order_while_another_parcel_is_still_on_its_way
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_of_the_last_parcel_marks_the_order_delivered
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_a_cancelled_order_cancelled
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_is_rejected_and_writes_nothing_when_parcel_was_delivered_already
+    - tests/services/test_shipments.py::TestCancelPartiallyShippedOrder::test_cancel_gives_back_only_the_stock_that_has_not_been_shipped
+    - tests/services/test_shipments.py::TestCancelPartiallyShippedOrder::test_cancel_is_rejected_once_every_warehouse_has_shipped
+    - tests/services/test_shipments.py::TestShipmentsForOrder::test_shipments_for_order_lists_parcels_in_dispatch_order
+  pass_to_pass_tests:
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_409_when_an_item_is_not_sellable
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_422_when_a_sku_is_repeated
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_404_when_sku_is_unknown
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_returns_variant_itself_when_sku_is_not_a_bundle
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_multiplies_component_quantities_by_ordered_quantity
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_multiplies_quantities_along_nested_bundles
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_counts_variant_once_per_path_when_reached_on_several_paths
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_returns_variants_sorted_by_sku
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_raises_bundle_cycle_with_path_when_graph_contains_a_cycle
+    - tests/domain/catalog/test_composition.py::TestExplode::test_explode_returns_variants_sorted_by_sku
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_contents_resolves_one_unit_into_variants_through_nested_bundles
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_contents_raises_unknown_item_when_sku_is_missing
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_is_sellable_turns_false_for_bundles_containing_a_discontinued_variant
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_is_sellable_raises_unknown_item_when_sku_is_missing
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_invalid_item_request_when_same_sku_is_given_twice
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_unknown_item_for_alphabetically_first_unknown_sku
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_item_not_sellable_naming_the_ordered_item_and_discontinued_parts
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_item_not_sellable_when_bundle_itself_is_discontinued
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_invalid_item_request_when_items_are_empty_or_invalid[items0]
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_invalid_item_request_when_items_are_empty_or_invalid[items1]
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_invalid_item_request_when_items_are_empty_or_invalid[items2]
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_invalid_item_request_when_items_are_empty_or_invalid[items3]
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_invalid_item_request_when_items_are_empty_or_invalid[items4]
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_accepts_quantity_of_one
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_after_component_change_uses_new_components
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_succeeds_when_combined_stock_is_exactly_sufficient
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_raises_insufficient_stock_and_records_nothing_when_one_unit_is_missing
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_stores_destination_and_freezes_bundle_contents_as_line_parts
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/catalog/composition.py
+    - tests/api/test_catalog_api.py
+    - tests/api/test_shipping_api.py
+    - tests/domain/catalog/test_composition.py
+    - tests/events/test_handlers.py
+    - tests/services/test_catalog_bundles.py
+    - tests/services/test_order_placement.py
+    - tests/services/test_shipments.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

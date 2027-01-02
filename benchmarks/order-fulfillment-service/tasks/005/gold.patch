@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/payments/model.py b/src/order_fulfillment/domain/payments/model.py
+index 0386772..86e18e0 100644
+--- a/src/order_fulfillment/domain/payments/model.py
++++ b/src/order_fulfillment/domain/payments/model.py
+@@ -164,7 +164,7 @@ class Payment:
+         if amount.cents <= 0:
+             raise InvalidPaymentRequestError(f"a refund must be positive, got {amount.cents} cents")
+         refundable = self.refundable
+-        if amount >= refundable:
++        if amount > refundable:
+             raise RefundExceedsRefundableError(self.id, amount.cents, refundable.cents)
+ 
+         remaining = [(line.line_no, self.refundable_for_line(line.line_no).cents) for line in self.lines]

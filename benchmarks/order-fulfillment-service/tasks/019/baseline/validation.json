@@ -1,0 +1,117 @@
+{
+  "task_id": "ofs-cancel-refund-after-goodwill",
+  "ok": true,
+  "validated_at": "2027-01-02T15:34:25+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1383,
+      "failed": 4
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 4
+    },
+    "select-p2p": {
+      "passed": 21
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.events.test_handlers.TestCancelledOrderRefund::test_partially_refunded_order_gets_only_the_rest_back_when_cancelled",
+    "tests.events.test_handlers.TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_at_most_what_is_left_on_each_line",
+    "tests.services.test_payment_refunds.TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_only_what_was_not_refunded_before",
+    "tests.services.test_payment_refunds.TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_payment_is_already_fully_refunded"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_outbox_api::test_post_dispatch_refunds_a_cancelled_paid_order_and_reports_what_it_did",
+    "tests.api.test_reporting_api.TestSalesEndpoint::test_get_sales_returns_daily_figures_and_total_for_the_berlin_window",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_gives_back_exactly_the_given_amount_per_line",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_marks_payment_refunded_when_it_gives_back_everything_left",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_accepts_exactly_what_is_left_on_a_line_after_an_earlier_refund",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_raises_exceeds_refundable_when_a_line_gets_one_cent_more_than_is_left",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_raises_invalid_request_when_line_was_not_paid_by_this_payment",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_raises_invalid_request_when_an_amount_is_negative",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_raises_invalid_request_when_nothing_would_be_refunded",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_accepts_a_refund_of_a_single_cent",
+    "tests.domain.payments.test_model.TestRefundLines::test_refund_lines_raises_invalid_state_when_payment_was_declined",
+    "tests.events.test_handlers.TestCancelledOrderRefund::test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched",
+    "tests.events.test_handlers.TestCancelledOrderRefund::test_cancellation_delivered_twice_refunds_only_once",
+    "tests.events.test_handlers.TestCancelledOrderRefund::test_cancelling_an_unpaid_order_refunds_nothing",
+    "tests.events.test_handlers.TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_only_the_unshipped_goods",
+    "tests.events.test_handlers.TestPartiallyShippedOrderRefund::test_cancellation_of_a_partially_shipped_order_delivered_twice_refunds_only_once",
+    "tests.services.test_payment_refunds.TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_the_whole_payment",
+    "tests.services.test_payment_refunds.TestRefundCancelledOrder::test_refund_cancelled_order_refunds_only_once_when_cancellation_is_handled_twice",
+    "tests.services.test_payment_refunds.TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_order_was_never_paid",
+    "tests.services.test_payment_refunds.TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_the_only_attempt_was_declined",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "897b0058d1060b55dcbec455d128bf6113e3355768f8d6d7a7ab1f0c5b0d90d0",
+      "test_patch": "c6e2c2efc69f5a26f04c64f599a1f98727df65cae4c6a34f86bc33cf5271e80c",
+      "gold_patch": "cae3ee4b1aa235d4aad51fd28c1947af6cb3e6506050c61d240ccc6710e530b9"
+    },
+    "fail_to_pass_tests": [
+      "tests/events/test_handlers.py::TestCancelledOrderRefund::test_partially_refunded_order_gets_only_the_rest_back_when_cancelled",
+      "tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_at_most_what_is_left_on_each_line",
+      "tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_only_what_was_not_refunded_before",
+      "tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_payment_is_already_fully_refunded"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_outbox_api.py::test_post_dispatch_refunds_a_cancelled_paid_order_and_reports_what_it_did",
+      "tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_returns_daily_figures_and_total_for_the_berlin_window",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_gives_back_exactly_the_given_amount_per_line",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_marks_payment_refunded_when_it_gives_back_everything_left",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_accepts_exactly_what_is_left_on_a_line_after_an_earlier_refund",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_raises_exceeds_refundable_when_a_line_gets_one_cent_more_than_is_left",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_raises_invalid_request_when_line_was_not_paid_by_this_payment",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_raises_invalid_request_when_an_amount_is_negative",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_raises_invalid_request_when_nothing_would_be_refunded",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_accepts_a_refund_of_a_single_cent",
+      "tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_raises_invalid_state_when_payment_was_declined",
+      "tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched",
+      "tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancellation_delivered_twice_refunds_only_once",
+      "tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancelling_an_unpaid_order_refunds_nothing",
+      "tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_only_the_unshipped_goods",
+      "tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancellation_of_a_partially_shipped_order_delivered_twice_refunds_only_once",
+      "tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_the_whole_payment",
+      "tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_refunds_only_once_when_cancellation_is_handled_twice",
+      "tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_order_was_never_paid",
+      "tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_the_only_attempt_was_declined",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

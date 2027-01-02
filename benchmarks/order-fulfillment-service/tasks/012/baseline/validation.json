@@ -1,0 +1,113 @@
+{
+  "task_id": "ofs-expiry-at-deadline",
+  "ok": true,
+  "validated_at": "2027-01-02T15:26:39+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1378,
+      "failed": 9
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 9
+    },
+    "select-p2p": {
+      "passed": 14
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.api.test_inventory_api.TestReservationEndpoints::test_expire_endpoint_lists_ids_of_expired_reservations",
+    "tests.events.test_handlers.TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched",
+    "tests.persistence.test_inventory_repositories.TestReservationRepository::test_due_for_expiry_includes_reservations_expiring_exactly_now_ordered_by_expiry",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed",
+    "tests.services.test_order_lifecycle.TestCancelForExpiredReservation::test_cancel_for_expired_reservation_cancels_order_still_awaiting_payment",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_frees_stock_of_due_reservations_before_reserving"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_inventory_api.TestReservationEndpoints::test_fulfill_returns_409_reservation_expired_after_ttl",
+    "tests.events.test_handlers.TestExpiredReservation::test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is",
+    "tests.events.test_handlers.TestExpiredReservation::test_paid_order_is_not_cancelled_however_long_shipping_takes",
+    "tests.persistence.test_inventory_repositories.TestReservationRepository::test_holding_stock_for_order_ignores_ended_reservations_of_the_same_order",
+    "tests.persistence.test_inventory_repositories.TestReservationRepository::test_holding_stock_for_order_finds_confirmed_reservation",
+    "tests.persistence.test_inventory_repositories.TestReservationRepository::test_due_for_expiry_skips_confirmed_reservations",
+    "tests.services.test_inventory_reservations.TestFulfill::test_fulfill_raises_expired_and_keeps_stock_reserved_when_expiry_time_is_reached",
+    "tests.services.test_inventory_reservations.TestConfirm::test_confirm_within_transaction_raises_expired_when_reservation_time_is_over",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry",
+    "tests.services.test_order_lifecycle.TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_paid_order_unchanged",
+    "tests.services.test_order_lifecycle.TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_cancelled_order_unchanged",
+    "tests.services.test_order_lifecycle.TestCancelForExpiredReservation::test_cancel_for_expired_reservation_raises_not_found_when_order_is_unknown"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "9436f7e943d4c5fb3056525a8e80258880f1a3a7056599ae2b4935dce6b33054",
+      "test_patch": "d92db2b0726e73270faf4b4f5744c6fcfbe83aa24e56556397fc2ac4a38dafa2",
+      "gold_patch": "aee544594621fc6474590f54d8430644e0eadf8ccd756af35b5311dc12754fa4"
+    },
+    "fail_to_pass_tests": [
+      "tests/api/test_inventory_api.py::TestReservationEndpoints::test_expire_endpoint_lists_ids_of_expired_reservations",
+      "tests/events/test_handlers.py::TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched",
+      "tests/persistence/test_inventory_repositories.py::TestReservationRepository::test_due_for_expiry_includes_reservations_expiring_exactly_now_ordered_by_expiry",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed",
+      "tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_cancels_order_still_awaiting_payment",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_frees_stock_of_due_reservations_before_reserving"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_inventory_api.py::TestReservationEndpoints::test_fulfill_returns_409_reservation_expired_after_ttl",
+      "tests/events/test_handlers.py::TestExpiredReservation::test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is",
+      "tests/events/test_handlers.py::TestExpiredReservation::test_paid_order_is_not_cancelled_however_long_shipping_takes",
+      "tests/persistence/test_inventory_repositories.py::TestReservationRepository::test_holding_stock_for_order_ignores_ended_reservations_of_the_same_order",
+      "tests/persistence/test_inventory_repositories.py::TestReservationRepository::test_holding_stock_for_order_finds_confirmed_reservation",
+      "tests/persistence/test_inventory_repositories.py::TestReservationRepository::test_due_for_expiry_skips_confirmed_reservations",
+      "tests/services/test_inventory_reservations.py::TestFulfill::test_fulfill_raises_expired_and_keeps_stock_reserved_when_expiry_time_is_reached",
+      "tests/services/test_inventory_reservations.py::TestConfirm::test_confirm_within_transaction_raises_expired_when_reservation_time_is_over",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry",
+      "tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_paid_order_unchanged",
+      "tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_cancelled_order_unchanged",
+      "tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_raises_not_found_when_order_is_unknown"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

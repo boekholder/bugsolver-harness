@@ -1,0 +1,139 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-holidays-ignored
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Promised delivery dates fall on public holidays.
+  category: date_time
+  tags:
+    - shipping
+    - missing_data
+  difficulty_dimensions:
+    localization: low
+    observability: high
+    repair: medium
+    overall: medium
+  symptom_trap: false
+
+problem:
+  error_desc: 'Parcels are only handed over and delivered on business days: Monday to Friday, except the public holidays that
+    were set up. The promised delivery date of a shipment ignores those holidays and can fall on one.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `PUT /warehouses/WH-NORTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+    - 'And `PUT /shipping/tariff` `{"brackets": [{"max_grams": 10000, "price": {"amount": "5.90", "currency": "EUR"}}, {"max_grams":
+      100000, "price": {"amount": "39.00", "currency": "EUR"}}]}`'
+    - 'And `POST /shipping/holidays` `{"day": "2026-04-06", "name": "Easter Monday"}`'
+    - 'And at 2026-04-03T08:00:00Z (Friday, 10:00 in Berlin, before the cutoff): `POST /orders` `{"items": [{"sku": "CHAIR-OAK",
+      "quantity": 2}], "currency": "EUR", "destination": "DE-EAST"}` → `ord-000001`'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_visa"}`, header `Idempotency-Key: pay-key-1`'
+    - 'When `POST /orders/ord-000001/shipments` `{"warehouse_code": "WH-NORTH"}`'
+  actual_behavior: '`201`, `dispatch_date` 2026-04-03, `promised_date` 2026-04-06.'
+  expected_behavior: '`201`, `dispatch_date` 2026-04-03, `promised_date` 2026-04-07 (one business day after Friday; Monday
+    2026-04-06 is a holiday). The shipping plan of the order shows the same date.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The business calendar used for parcel planning is built without the stored public holidays, so promised delivery
+    dates can fall on a holiday.
+  root_cause:
+    type: missing_code
+    description: The stored holidays are not passed to the business calendar when the planning setup is loaded.
+  locations:
+    - file: src/order_fulfillment/services/shipping.py
+      symbol: ShippingService._setup
+      from_line: 165
+      to_line: 165
+  related_components:
+    - src/order_fulfillment/api/shipments.py
+    - src/order_fulfillment/services/shipments.py
+    - src/order_fulfillment/api/shipping.py
+    - src/order_fulfillment/domain/shipping
+    - src/order_fulfillment/persistence/shipping.py
+  expected_files:
+    - src/order_fulfillment/services/shipping.py
+    - tests/api/test_shipping_api.py
+    - tests/services/test_shipping_service.py
+  expected_symbols:
+    - ShippingService._setup
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/services/test_shipping_service.py::TestPlanParcel::test_plan_parcel_skips_holidays_when_parcel_is_handed_over_before_easter
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_promises_delivery_after_a_holiday
+  pass_to_pass_tests:
+    - tests/api/test_shipping_api.py::TestNetworkEndpoints::test_post_holiday_returns_201_and_rejects_the_same_day_twice
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day0-True]
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day1-True]
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day2-False]
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day3-False]
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day4-False]
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day5-True]
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_next_business_day_moves_from_friday_over_the_weekend_to_monday
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_next_business_day_skips_holidays_and_the_weekend_between_them
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_next_business_day_is_the_following_day_within_the_week
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_add_business_days_returns_the_day_itself_for_zero
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_add_business_days_counts_only_working_days
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_add_business_days_skips_easter_holidays
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_add_business_days_rejects_a_negative_count
+    - tests/domain/shipping/test_calendar.py::TestBusinessDays::test_holiday_raises_invalid_setup_when_name_is_blank
+    - tests/domain/shipping/test_calendar.py::TestDispatchDate::test_dispatch_date_moves_a_parcel_ready_on_a_holiday_to_the_next_business_day
+    - tests/domain/shipping/test_calendar.py::test_add_business_days_lands_on_a_business_day_after_exactly_count_business_days
+    - tests/domain/shipping/test_calendar.py::test_dispatch_date_is_a_business_day_not_before_the_local_day
+    - tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_prices_tariff_and_cheapest_route_and_schedules_delivery
+    - tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_lists_items_by_sku
+    - tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_counts_delivery_days_from_the_dispatch_date_and_skips_holidays
+    - tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_needs_only_the_last_mile_when_zone_is_at_the_origin_hub
+    - tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_raises_parcel_too_heavy_when_chargeable_weight_exceeds_the_tariff
+    - tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_raises_no_route_when_zone_hub_cannot_be_reached
+    - tests/services/test_shipping_service.py::TestTariffAndHolidays::test_add_holiday_stores_holiday_and_lists_holidays_by_day
+    - tests/services/test_shipping_service.py::TestTariffAndHolidays::test_add_holiday_raises_duplicate_when_day_is_a_holiday_already
+    - tests/services/test_shipping_service.py::TestPlanParcel::test_plan_parcel_uses_catalog_weights_and_dimensions
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/services/shipping.py
+    - tests/api/test_shipping_api.py
+    - tests/services/test_shipping_service.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

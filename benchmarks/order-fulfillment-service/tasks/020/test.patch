@@ -1,0 +1,258 @@
+diff --git a/tests/api/test_payments_api.py b/tests/api/test_payments_api.py
+index 0ac7a14..1087564 100644
+--- a/tests/api/test_payments_api.py
++++ b/tests/api/test_payments_api.py
+@@ -72,6 +72,23 @@ class TestCapture:
+         assert (response.status_code, response.json()) == (201, captured_body())
+         assert len(client.get("/orders/ord-000001/payments").json()) == 1
+ 
++    def test_post_payment_returns_402_and_cancels_order_when_payment_is_declined(self, client: TestClient) -> None:
++        response = capture(client, token="tok_card_declined")
++
++        assert response.status_code == 402
++        assert response.json() == {
++            "error": "payment_declined",
++            "message": "payment 'pay-000001' for order 'ord-000001' was declined: card_declined",
++        }
++        order = client.get("/orders/ord-000001").json()
++        assert (order["status"], order["cancellation_reason"]) == ("CANCELLED", "PAYMENT_DECLINED")
++        declined = client.get("/payments/pay-000001").json()
++        assert (declined["status"], declined["decline_reason"], declined["refundable"]) == (
++            "DECLINED",
++            "card_declined",
++            money("0.00"),
++        )
++
+     def test_post_payment_returns_409_when_order_is_already_paid(self, client: TestClient) -> None:
+         capture(client)
+ 
+diff --git a/tests/api/test_reporting_api.py b/tests/api/test_reporting_api.py
+index 523393a..085fb7d 100644
+--- a/tests/api/test_reporting_api.py
++++ b/tests/api/test_reporting_api.py
+@@ -165,6 +165,24 @@ class TestCouponEndpoint:
+ 
+ 
+ class TestKpiEndpoint:
++    def test_get_kpis_returns_order_payment_and_delivery_figures(self, client: TestClient) -> None:
++        response = client.get("/reports/kpis", params=BERLIN_WINDOW)
++
++        assert response.status_code == 200, response.text
++        assert response.json() == {
++            "window": window("2026-03-02", "2026-03-04", "Europe/Berlin"),
++            "orders_placed": 6,
++            "orders_cancelled": 3,
++            "cancellation_rate_bp": 5000,
++            "orders_paid": 4,
++            "sales": money("695.28"),
++            "average_order_value": money("173.82"),
++            "shipments_dispatched": 3,
++            "shipments_delivered": 2,
++            "shipments_on_time": 1,
++            "on_time_rate_bp": 5000,
++        }
++
+     def test_get_kpis_returns_null_rates_when_nothing_happened(self, client: TestClient) -> None:
+         response = client.get("/reports/kpis", params={"from": "2026-02-01", "to": "2026-02-28"})
+ 
+diff --git a/tests/persistence/test_reporting_queries.py b/tests/persistence/test_reporting_queries.py
+index 448c198..fe2eacc 100644
+--- a/tests/persistence/test_reporting_queries.py
++++ b/tests/persistence/test_reporting_queries.py
+@@ -131,6 +131,14 @@ class TestCouponSales:
+ 
+ 
+ class TestOrdersAndShipments:
++    def test_order_counts_give_placed_orders_and_how_many_of_them_were_cancelled(
++        self, queries: ReportingQueries
++    ) -> None:
++        assert queries.order_counts("EUR", *ALL_OF_MARCH) == (8, 3)
++        assert queries.order_counts("EUR", utc(3, 15), utc(3, 15) + TICK) == (1, 1)
++        assert queries.order_counts("EUR", utc(3, 14), utc(3, 15)) == (1, 0)
++        assert queries.order_counts("USD", *ALL_OF_MARCH) == (1, 0)
++
+     def test_dispatched_shipments_count_parcels_of_orders_in_the_currency_that_left_in_the_window(
+         self, queries: ReportingQueries
+     ) -> None:
+diff --git a/tests/services/test_payment_capture.py b/tests/services/test_payment_capture.py
+index 7690de7..def6339 100644
+--- a/tests/services/test_payment_capture.py
++++ b/tests/services/test_payment_capture.py
+@@ -6,6 +6,7 @@ import pytest
+ from order_fulfillment.domain.common import FixedClock
+ from order_fulfillment.domain.inventory import ReservationStatus, StockLevel
+ from order_fulfillment.domain.orders import (
++    CancellationReason,
+     InvalidOrderTransitionError,
+     OrderNotFoundError,
+     OrderReservationExpiredError,
+@@ -15,6 +16,7 @@ from order_fulfillment.domain.payments import (
+     IdempotencyKeyReusedError,
+     InvalidPaymentRequestError,
+     Payment,
++    PaymentDeclinedError,
+     PaymentLine,
+     PaymentNotFoundError,
+     PaymentStatus,
+@@ -184,6 +186,51 @@ class TestCaptureRejected:
+         assert outbox_types(connection) == events_before
+ 
+ 
++class TestDecline:
++    def test_declined_capture_raises_payment_declined_and_records_the_attempt(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = payment_shop(connection, clock)
++
++        with pytest.raises(PaymentDeclinedError) as raised:
++            shop.payments.capture("ord-000001", "tok_insufficient_funds", "key-1")
++
++        assert (raised.value.payment_id, raised.value.order_id, raised.value.reason) == (
++            "pay-000001",
++            "ord-000001",
++            "insufficient_funds",
++        )
++        payment = shop.payments.get_payment("pay-000001")
++        assert (payment.status, payment.decline_reason, payment.gateway_reference, payment.amount) == (
++            PaymentStatus.DECLINED,
++            "insufficient_funds",
++            None,
++            eur(20575),
++        )
++        assert shop.gateway.charged == {}
++
++    def test_declined_capture_cancels_the_order_and_gives_its_stock_back(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = payment_shop(connection, clock)
++        events_before = len(outbox_types(connection))
++
++        with pytest.raises(PaymentDeclinedError):
++            shop.payments.capture("ord-000001", "tok_card_declined", "key-1")
++
++        order = shop.orders.get_order("ord-000001")
++        assert (order.status, order.cancellation_reason) == (OrderStatus.CANCELLED, CancellationReason.PAYMENT_DECLINED)
++        assert shop.inventory.get_reservation("res-000001").status is ReservationStatus.RELEASED
++        assert level(shop.inventory, "BER", "CHAIR-OAK-L") == StockLevel("BER", "CHAIR-OAK-L", on_hand=5, reserved=0)
++        events = outbox_events(connection)[events_before:]
++        assert [event.event_type for event in events] == [
++            "inventory.reservation_released",
++            "orders.order_cancelled",
++            "payments.payment_declined",
++        ]
++        assert events[2].payload["reason"] == "card_declined"
++
++
+ class TestIdempotency:
+     def test_capture_returns_recorded_payment_without_charging_again_when_key_is_repeated(
+         self, connection: sqlite3.Connection, clock: FixedClock
+@@ -200,6 +247,21 @@ class TestIdempotency:
+         assert count_rows(connection, "payments") == 1
+         assert outbox_types(connection) == events_before
+ 
++    def test_capture_raises_payment_declined_again_when_key_of_a_declined_attempt_is_repeated(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = payment_shop(connection, clock)
++        with pytest.raises(PaymentDeclinedError):
++            shop.payments.capture("ord-000001", "tok_card_declined", "key-1")
++        events_before = outbox_types(connection)
++
++        with pytest.raises(PaymentDeclinedError) as raised:
++            shop.payments.capture("ord-000001", "tok_card_declined", "key-1")
++
++        assert (raised.value.payment_id, raised.value.reason) == ("pay-000001", "card_declined")
++        assert count_rows(connection, "payments") == 1
++        assert outbox_types(connection) == events_before
++
+     def test_capture_raises_key_reused_without_charging_when_key_belongs_to_another_order(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -230,6 +292,20 @@ class TestIdempotency:
+ 
+ 
+ class TestQueries:
++    def test_payments_for_order_lists_recorded_attempts(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = payment_shop(connection, clock)
++        shop.orders.place_order([("LAMP-BRASS", 1)], "EUR", "DE-EAST")
++        shop.orders.place_order([("CHAIR-ASH-M", 1)], "EUR", "DE-EAST")
++        captured = shop.payments.capture("ord-000001", "tok_visa", "key-1")
++        with pytest.raises(PaymentDeclinedError):
++            shop.payments.capture("ord-000002", "tok_card_declined", "key-2")
++
++        assert shop.payments.payments_for_order("ord-000001") == [captured]
++        assert [p.id for p in shop.payments.payments_for_order("ord-000002")] == ["pay-000002"]
++        assert shop.payments.payments_for_order("ord-000003") == []
++
+     def test_payments_for_order_raises_order_not_found_when_order_is_unknown(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_payment_refunds.py b/tests/services/test_payment_refunds.py
+index fa7f1e7..647eda9 100644
+--- a/tests/services/test_payment_refunds.py
++++ b/tests/services/test_payment_refunds.py
+@@ -9,6 +9,7 @@ from order_fulfillment.domain.payments import (
+     GatewayRefund,
+     IdempotencyKeyReusedError,
+     InvalidPaymentRequestError,
++    InvalidPaymentStateError,
+     PaymentDeclinedError,
+     PaymentNotFoundError,
+     PaymentStatus,
+@@ -123,6 +124,19 @@ class TestRefundRejected:
+         assert list(shop.gateway.refunds) == ["key-r1"]
+         assert outbox_types(connection) == events_before
+ 
++    def test_refund_raises_invalid_state_when_payment_was_declined(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = payment_shop(connection, clock)
++        with pytest.raises(PaymentDeclinedError):
++            shop.payments.capture("ord-000001", "tok_card_declined", "key-capture")
++
++        with pytest.raises(InvalidPaymentStateError):
++            shop.payments.refund("pay-000001", eur(100), RefundReason.GOODWILL, "key-r1")
++
++        assert shop.gateway.refunds == {}
++        assert count_rows(connection, "refunds") == 0
++
+     def test_refund_raises_currency_mismatch_when_amount_is_not_in_the_payment_currency(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_reporting_service.py b/tests/services/test_reporting_service.py
+index 95b4a00..1dedb41 100644
+--- a/tests/services/test_reporting_service.py
++++ b/tests/services/test_reporting_service.py
+@@ -138,6 +138,14 @@ class TestCouponReport:
+ 
+ 
+ class TestKpis:
++    def test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window(self, shop: ReportingShop) -> None:
++        kpis = shop.reporting.kpis(FIRST_DAY, LAST_DAY, BERLIN)
++
++        assert (kpis.orders_placed, kpis.orders_cancelled, kpis.cancellation_rate_bp) == (6, 3, 5000)
++        assert (kpis.orders_paid, kpis.sales, kpis.average_order_value) == (4, eur(69528), eur(17382))
++        assert (kpis.shipments_dispatched, kpis.shipments_delivered, kpis.shipments_on_time) == (3, 2, 1)
++        assert kpis.on_time_rate_bp == 5000
++
+     def test_kpis_judge_punctuality_in_the_time_zone_a_warehouse_was_last_connected_with(
+         self, shop: ReportingShop
+     ) -> None:
+@@ -148,6 +156,15 @@ class TestKpis:
+         assert (kpis.shipments_dispatched, kpis.shipments_delivered, kpis.shipments_on_time) == (3, 2, 2)
+         assert kpis.on_time_rate_bp == 10000
+ 
++    def test_kpis_judge_punctuality_in_the_warehouse_time_zone_whatever_the_report_time_zone(
++        self, shop: ReportingShop
++    ) -> None:
++        kpis = shop.reporting.kpis(FIRST_DAY, LAST_DAY, "UTC")
++
++        assert (kpis.orders_placed, kpis.orders_cancelled, kpis.cancellation_rate_bp) == (7, 3, 4286)
++        assert (kpis.orders_paid, kpis.sales, kpis.average_order_value) == (5, eur(56147), eur(11229))
++        assert (kpis.shipments_dispatched, kpis.shipments_delivered, kpis.shipments_on_time) == (3, 2, 1)
++
+     def test_kpis_for_another_currency_cover_only_its_orders_and_their_parcels(self, shop: ReportingShop) -> None:
+         kpis = shop.reporting.kpis(FIRST_DAY, LAST_DAY, BERLIN, "USD")
+ 

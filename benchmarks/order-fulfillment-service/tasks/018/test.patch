@@ -1,0 +1,302 @@
+diff --git a/tests/api/test_reporting_api.py b/tests/api/test_reporting_api.py
+index 9da1465..085fb7d 100644
+--- a/tests/api/test_reporting_api.py
++++ b/tests/api/test_reporting_api.py
+@@ -36,10 +36,29 @@ def figures(orders: int, sales: str, refunds: str, revenue: str, average: str |
+     }
+ 
+ 
++def one_day(day: str) -> dict[str, str]:
++    return {"first_day": day, "last_day": day}
++
++
+ REPORTS = ["/reports/sales", "/reports/sales-by-category", "/reports/coupons", "/reports/kpis"]
+ 
+ 
+ class TestSalesEndpoint:
++    def test_get_sales_returns_daily_figures_and_total_for_the_berlin_window(self, client: TestClient) -> None:
++        response = client.get("/reports/sales", params=BERLIN_WINDOW)
++
++        assert response.status_code == 200, response.text
++        assert response.json() == {
++            "window": window("2026-03-02", "2026-03-04", "Europe/Berlin"),
++            "granularity": "DAY",
++            "periods": [
++                {**one_day("2026-03-02"), **figures(1, "205.75", "0.00", "205.75", "205.75")},
++                {**one_day("2026-03-03"), **figures(2, "370.77", "0.00", "370.77", "185.39")},
++                {**one_day("2026-03-04"), **figures(1, "118.76", "133.76", "-15.00", "118.76")},
++            ],
++            "total": figures(4, "695.28", "133.76", "561.52", "173.82"),
++        }
++
+     def test_get_sales_groups_by_month_and_defaults_to_utc(self, client: TestClient) -> None:
+         params = {"from": "2026-02-20", "to": "2026-03-04", "granularity": "MONTH"}
+ 
+@@ -66,7 +85,104 @@ class TestSalesEndpoint:
+         assert (response.status_code, response.json()["error"]) == (422, "invalid_report_request")
+ 
+ 
++class TestCategoryEndpoint:
++    def test_get_sales_by_category_returns_the_rolled_up_category_tree(self, client: TestClient) -> None:
++        response = client.get("/reports/sales-by-category", params=BERLIN_WINDOW)
++
++        assert response.status_code == 200, response.text
++        assert response.json() == {
++            "window": window("2026-03-02", "2026-03-04", "Europe/Berlin"),
++            "categories": [
++                {
++                    "code": "HOME",
++                    "name": "Home",
++                    "parent_code": None,
++                    "depth": 0,
++                    "units": 11,
++                    "sales": money("695.28"),
++                    "refunds": money("133.76"),
++                    "revenue": money("561.52"),
++                },
++                {
++                    "code": "FURNITURE",
++                    "name": "Furniture",
++                    "parent_code": "HOME",
++                    "depth": 1,
++                    "units": 9,
++                    "sales": money("667.67"),
++                    "refunds": money("131.75"),
++                    "revenue": money("535.92"),
++                },
++                {
++                    "code": "CHAIRS",
++                    "name": "Chairs",
++                    "parent_code": "FURNITURE",
++                    "depth": 2,
++                    "units": 8,
++                    "sales": money("497.38"),
++                    "refunds": money("131.75"),
++                    "revenue": money("365.63"),
++                },
++                {
++                    "code": "LIGHT",
++                    "name": "Lighting",
++                    "parent_code": "HOME",
++                    "depth": 1,
++                    "units": 2,
++                    "sales": money("27.61"),
++                    "refunds": money("2.01"),
++                    "revenue": money("25.60"),
++                },
++            ],
++            "total": {"units": 11, "sales": money("695.28"), "refunds": money("133.76"), "revenue": money("561.52")},
++        }
++
++
++class TestCouponEndpoint:
++    def test_get_coupons_lists_coupon_codes_and_orders_without_coupon(self, client: TestClient) -> None:
++        response = client.get("/reports/coupons", params=BERLIN_WINDOW)
++
++        assert response.status_code == 200, response.text
++        assert response.json() == {
++            "window": window("2026-03-02", "2026-03-04", "Europe/Berlin"),
++            "coupons": [
++                {
++                    "coupon_code": "SPRING",
++                    "orders": 2,
++                    "sales": money("370.77"),
++                    "discount": money("34.63"),
++                    "average_order_value": money("185.39"),
++                },
++                {
++                    "coupon_code": None,
++                    "orders": 2,
++                    "sales": money("324.51"),
++                    "discount": money("0.00"),
++                    "average_order_value": money("162.26"),
++                },
++            ],
++        }
++
++
+ class TestKpiEndpoint:
++    def test_get_kpis_returns_order_payment_and_delivery_figures(self, client: TestClient) -> None:
++        response = client.get("/reports/kpis", params=BERLIN_WINDOW)
++
++        assert response.status_code == 200, response.text
++        assert response.json() == {
++            "window": window("2026-03-02", "2026-03-04", "Europe/Berlin"),
++            "orders_placed": 6,
++            "orders_cancelled": 3,
++            "cancellation_rate_bp": 5000,
++            "orders_paid": 4,
++            "sales": money("695.28"),
++            "average_order_value": money("173.82"),
++            "shipments_dispatched": 3,
++            "shipments_delivered": 2,
++            "shipments_on_time": 1,
++            "on_time_rate_bp": 5000,
++        }
++
+     def test_get_kpis_returns_null_rates_when_nothing_happened(self, client: TestClient) -> None:
+         response = client.get("/reports/kpis", params={"from": "2026-02-01", "to": "2026-02-28"})
+ 
+diff --git a/tests/domain/reporting/test_sales.py b/tests/domain/reporting/test_sales.py
+index 2e37e5a..27beeb6 100644
+--- a/tests/domain/reporting/test_sales.py
++++ b/tests/domain/reporting/test_sales.py
+@@ -1,4 +1,4 @@
+-from datetime import UTC, date, datetime
++from datetime import UTC, date, datetime, timedelta
+ 
+ import pytest
+ from hypothesis import given
+@@ -138,3 +138,30 @@ class TestBuildSalesReport:
+ 
+         assert report.periods[3].figures.revenue == eur(-990)
+         assert report.total.revenue == eur(-990)
++
++    @given(
++        st.lists(st.tuples(st.integers(0, 4 * 24 * 60 - 1), st.integers(1, 100_000)), max_size=12),
++        st.lists(st.tuples(st.integers(0, 4 * 24 * 60 - 1), st.integers(1, 100_000)), max_size=6),
++        st.sampled_from(Granularity),
++    )
++    def test_periods_add_up_to_the_total_and_every_booking_is_counted_once(
++        self, payments: list[tuple[int, int]], refunds: list[tuple[int, int]], granularity: Granularity
++    ) -> None:
++        def bookings(raw: list[tuple[int, int]]) -> list[Booking]:
++            return [Booking(WINDOW.start + timedelta(minutes=minute), eur(cents)) for minute, cents in raw]
++
++        report = build_sales_report(WINDOW, granularity, "EUR", bookings(payments), bookings(refunds))
++
++        assert report.total.orders == len(payments) == sum(p.figures.orders for p in report.periods)
++        assert report.total.sales == eur(sum(cents for _, cents in payments))
++        assert report.total.refunds == eur(sum(cents for _, cents in refunds))
++        assert report.total.revenue.cents == sum(p.figures.revenue.cents for p in report.periods)
++        for period in report.periods:
++            inside = [
++                cents
++                for minute, cents in payments
++                if period.bucket.first_day
++                <= WINDOW.local_day(WINDOW.start + timedelta(minutes=minute))
++                <= period.bucket.last_day
++            ]
++            assert (period.figures.orders, period.figures.sales) == (len(inside), eur(sum(inside)))
+diff --git a/tests/domain/reporting/test_window.py b/tests/domain/reporting/test_window.py
+index f512d3b..a9b0ab6 100644
+--- a/tests/domain/reporting/test_window.py
++++ b/tests/domain/reporting/test_window.py
+@@ -79,6 +79,31 @@ class TestWindowValidation:
+ 
+ 
+ class TestWindowInstants:
++    def test_start_and_end_are_local_midnights_in_utc(self) -> None:
++        window = ReportWindow(date(2026, 3, 2), date(2026, 3, 4), BERLIN)
++
++        assert (window.start, window.end) == (utc(2026, 3, 1, 23), utc(2026, 3, 4, 23))
++
++    def test_start_lies_after_utc_midnight_in_time_zones_west_of_utc(self) -> None:
++        window = ReportWindow(date(2026, 3, 2), date(2026, 3, 2), "America/New_York")
++
++        assert (window.start, window.end) == (utc(2026, 3, 2, 5), utc(2026, 3, 3, 5))
++
++    def test_start_honours_offsets_of_half_an_hour(self) -> None:
++        window = ReportWindow(date(2026, 3, 2), date(2026, 3, 2), "Asia/Kolkata")
++
++        assert (window.start, window.end) == (utc(2026, 3, 1, 18, 30), utc(2026, 3, 2, 18, 30))
++
++    def test_day_on_which_clocks_go_forward_lasts_23_hours(self) -> None:
++        window = ReportWindow(date(2026, 3, 29), date(2026, 3, 29), BERLIN)
++
++        assert (window.start, window.end) == (utc(2026, 3, 28, 23), utc(2026, 3, 29, 22))
++
++    def test_day_on_which_clocks_go_back_lasts_25_hours(self) -> None:
++        window = ReportWindow(date(2026, 10, 25), date(2026, 10, 25), BERLIN)
++
++        assert (window.start, window.end) == (utc(2026, 10, 24, 22), utc(2026, 10, 25, 23))
++
+     def test_contains_includes_the_start_and_excludes_the_end(self) -> None:
+         window = ReportWindow(date(2026, 3, 2), date(2026, 3, 2), BERLIN)
+         tick = timedelta(microseconds=1)
+diff --git a/tests/services/test_reporting_service.py b/tests/services/test_reporting_service.py
+index 0a56213..1dedb41 100644
+--- a/tests/services/test_reporting_service.py
++++ b/tests/services/test_reporting_service.py
+@@ -7,6 +7,7 @@ from order_fulfillment.domain.common import FixedClock, Money
+ from order_fulfillment.domain.reporting import (
+     Bucket,
+     CategoryFigures,
++    CouponSales,
+     Granularity,
+     InvalidReportRequestError,
+     SalesFigures,
+@@ -32,6 +33,18 @@ def shop(connection: sqlite3.Connection, clock: FixedClock) -> ReportingShop:
+ 
+ 
+ class TestSalesReport:
++    def test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin(self, shop: ReportingShop) -> None:
++        report = shop.reporting.sales_report(FIRST_DAY, LAST_DAY, BERLIN)
++
++        assert report.periods == (
++            SalesPeriod(day(2), SalesFigures(1, eur(20575), eur(0))),
++            SalesPeriod(day(3), SalesFigures(2, eur(37077), eur(0))),
++            SalesPeriod(day(4), SalesFigures(1, eur(11876), eur(13376))),
++        )
++        assert report.total == SalesFigures(4, eur(69528), eur(13376))
++        assert (report.total.revenue, report.total.average_order_value) == (eur(56152), eur(17382))
++        assert (report.currency, report.granularity, report.window.time_zone) == ("EUR", Granularity.DAY, BERLIN)
++
+     def test_sales_report_in_utc_moves_payments_made_before_midnight_in_utc_to_the_earlier_day(
+         self, shop: ReportingShop
+     ) -> None:
+@@ -66,6 +79,17 @@ class TestSalesReport:
+ 
+ 
+ class TestCategoryReport:
++    def test_category_report_rolls_line_sales_and_refunds_up_the_category_tree(self, shop: ReportingShop) -> None:
++        report = shop.reporting.category_report(FIRST_DAY, LAST_DAY, BERLIN)
++
++        assert [(row.category.code, row.depth, row.figures) for row in report.rows] == [
++            ("HOME", 0, CategoryFigures(11, eur(69528), eur(13376))),
++            ("FURNITURE", 1, CategoryFigures(9, eur(66767), eur(13175))),
++            ("CHAIRS", 2, CategoryFigures(8, eur(49738), eur(13175))),
++            ("LIGHT", 1, CategoryFigures(2, eur(2761), eur(201))),
++        ]
++        assert report.total == CategoryFigures(11, eur(69528), eur(13376))
++
+     def test_category_report_in_utc_leaves_out_the_payment_captured_before_the_window(
+         self, shop: ReportingShop
+     ) -> None:
+@@ -92,6 +116,14 @@ class TestCategoryReport:
+ 
+ 
+ class TestCouponReport:
++    def test_coupon_report_lists_used_coupons_first_and_orders_without_coupon_last(self, shop: ReportingShop) -> None:
++        report = shop.reporting.coupon_report(FIRST_DAY, LAST_DAY, BERLIN)
++
++        assert report.coupons == (
++            CouponSales("SPRING", 2, eur(37077), eur(3463)),
++            CouponSales(None, 2, eur(32451), eur(0)),
++        )
++
+     def test_coupon_report_sales_add_up_to_the_sales_report_total(self, shop: ReportingShop) -> None:
+         coupons = shop.reporting.coupon_report(date(2026, 3, 1), date(2026, 3, 5), BERLIN).coupons
+         sales = shop.reporting.sales_report(date(2026, 3, 1), date(2026, 3, 5), BERLIN).total
+@@ -99,8 +131,21 @@ class TestCouponReport:
+         assert sum(c.orders for c in coupons) == sales.orders == 6
+         assert eur(sum(c.sales.cents for c in coupons)) == sales.sales
+ 
++    def test_coupon_report_has_only_the_no_coupon_row_when_no_coupon_was_used(self, shop: ReportingShop) -> None:
++        report = shop.reporting.coupon_report(date(2026, 3, 5), date(2026, 3, 5), BERLIN)
++
++        assert report.coupons == (CouponSales(None, 2, eur(7194), eur(0)),)
++
+ 
+ class TestKpis:
++    def test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window(self, shop: ReportingShop) -> None:
++        kpis = shop.reporting.kpis(FIRST_DAY, LAST_DAY, BERLIN)
++
++        assert (kpis.orders_placed, kpis.orders_cancelled, kpis.cancellation_rate_bp) == (6, 3, 5000)
++        assert (kpis.orders_paid, kpis.sales, kpis.average_order_value) == (4, eur(69528), eur(17382))
++        assert (kpis.shipments_dispatched, kpis.shipments_delivered, kpis.shipments_on_time) == (3, 2, 1)
++        assert kpis.on_time_rate_bp == 5000
++
+     def test_kpis_judge_punctuality_in_the_time_zone_a_warehouse_was_last_connected_with(
+         self, shop: ReportingShop
+     ) -> None:

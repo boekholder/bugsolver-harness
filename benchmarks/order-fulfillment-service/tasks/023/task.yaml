@@ -1,0 +1,140 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-exclusive-discount-beats-stack
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: An exclusive discount is applied although the other discounts together would save more.
+  category: selection
+  tags:
+    - pricing
+    - wrong_candidates
+  difficulty_dimensions:
+    localization: medium
+    observability: high
+    repair: medium
+    overall: high
+  symptom_trap: false
+
+problem:
+  error_desc: 'Several discounts can apply to one order line. The customer always gets the combination that takes the most
+    off: either all discounts that may be combined, applied one after another to what the previous ones left, or one exclusive
+    discount on its own. When an exclusive discount applies, the line gets only that one, even when the combinable discounts
+    together would take more off.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /discounts` `{"code": "CHAIR-10", "name": "Chair promotion", "scope": "ITEM", "kind": "PERCENTAGE", "target":
+      "CHAIR-OAK", "percent_bp": 1000, "valid_from": "2026-01-01T00:00:00Z"}`'
+    - 'And `POST /discounts` `{"code": "FURNITURE-8", "name": "Furniture week", "scope": "CATEGORY", "kind": "PERCENTAGE",
+      "target": "FURNITURE", "percent_bp": 800, "priority": 1, "valid_from": "2026-01-01T00:00:00Z"}`'
+    - 'And `POST /discounts` `{"code": "CLEARANCE-15", "name": "Clearance", "scope": "ITEM", "kind": "PERCENTAGE", "target":
+      "CHAIR-OAK", "percent_bp": 1500, "exclusive": true, "valid_from": "2026-01-01T00:00:00Z"}`'
+    - 'When `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination": "DE-EAST"}`'
+  actual_behavior: '`201`, line 1: `subtotal` 99.80, `discount` 14.97, `net` 84.83, `tax` 16.12, `gross` 100.95 EUR.'
+  expected_behavior: '`201`, line 1: `subtotal` 99.80, `discount` 17.17 (10 % of 99.80 = 9.98, then 8 % of the remaining 89.82
+    = 7.19), `net` 82.63, `tax` 15.70, `gross` 98.33 EUR.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: As soon as an exclusive discount applies to a line, the stack of combinable discounts is no longer considered,
+    so the line gets the exclusive discount even when the combinable ones together take more off.
+  root_cause:
+    type: incorrect_control_flow
+    description: The candidates consist of the exclusive rules alone whenever there are any, instead of the stack plus each
+      exclusive rule.
+  locations:
+    - file: src/order_fulfillment/domain/pricing/discounts.py
+      symbol: best_combination
+      from_line: 189
+      to_line: 191
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/services/pricing.py
+    - src/order_fulfillment/domain/pricing
+    - src/order_fulfillment/persistence/pricing.py
+  expected_files:
+    - src/order_fulfillment/domain/pricing/discounts.py
+    - tests/api/test_orders_api.py
+    - tests/domain/pricing/test_discounts.py
+  expected_symbols:
+    - best_combination
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_stack_wins_when_it_takes_more_than_any_exclusive_rule
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_stack_wins_over_exclusive_rule_when_both_take_the_same
+    - tests/api/test_orders_api.py::test_post_orders_gives_stacked_discounts_when_together_they_take_more_than_an_exclusive_one
+  pass_to_pass_tests:
+    - tests/api/test_orders_api.py::test_post_orders_applies_coupon_to_the_totals
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_stacked_percentages_apply_to_what_previous_rules_left
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_stack_applies_rules_in_priority_order_regardless_of_input_order
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_stack_orders_rules_with_equal_priority_by_code
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_exclusive_rule_alone_wins_when_it_takes_more_than_the_stack
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_best_exclusive_rule_wins_when_there_is_no_stack
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_earlier_exclusive_rule_wins_when_exclusive_rules_take_the_same
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_rules_that_take_nothing_off_are_left_out
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_best_combination_returns_nothing_when_no_rules_apply
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_best_combination_never_exceeds_base_and_beats_every_single_candidate
+    - tests/domain/pricing/test_discounts.py::TestLineAndOrderDiscounts::test_line_discounts_ignore_rules_that_do_not_apply_to_the_line
+    - tests/domain/pricing/test_discounts.py::TestLineAndOrderDiscounts::test_order_discounts_use_only_order_rules_that_apply
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_is_computed_on_lines_after_line_discounts
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_shares_add_up_exactly_when_rounding_each_line_would_not
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_share_follows_line_amounts_by_largest_remainder
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_order_minimum_is_checked_against_subtotal_after_line_discounts
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_coupon_discount_applies_only_when_coupon_is_given
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_coupon_line_discount_applies_only_when_coupon_is_given
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_fixed_line_discount_counts_once_per_unit_and_never_exceeds_the_line
+    - tests/services/test_pricing_quotes.py::TestQuote::test_quote_applies_category_discount_to_items_and_bundles_below_that_category
+    - tests/services/test_pricing_quotes.py::TestQuote::test_quote_splits_order_discount_across_lines_and_taxes_the_rest
+    - tests/services/test_pricing_quotes.py::TestCoupons::test_quote_applies_coupon_discount_when_coupon_is_given
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/pricing/discounts.py
+    - tests/api/test_orders_api.py
+    - tests/domain/pricing/test_discounts.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 18

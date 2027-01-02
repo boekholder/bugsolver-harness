@@ -1,0 +1,17 @@
+diff --git a/src/order_fulfillment/services/payments.py b/src/order_fulfillment/services/payments.py
+index c8aed3e..092905c 100644
+--- a/src/order_fulfillment/services/payments.py
++++ b/src/order_fulfillment/services/payments.py
+@@ -62,9 +62,9 @@ class PaymentService:
+                 payment = self._capture_new(order_id, payment_token, idempotency_key)
+             elif payment.order_id != order_id:
+                 raise IdempotencyKeyReusedError(idempotency_key)
+-            if payment.status is PaymentStatus.DECLINED:
+-                assert payment.decline_reason is not None
+-                raise PaymentDeclinedError(payment.id, payment.order_id, payment.decline_reason)
++        if payment.status is PaymentStatus.DECLINED:
++            assert payment.decline_reason is not None
++            raise PaymentDeclinedError(payment.id, payment.order_id, payment.decline_reason)
+         return payment
+ 
+     def get_payment(self, payment_id: str) -> Payment:

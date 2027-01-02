@@ -1,0 +1,68 @@
+diff --git a/tests/api/test_payments_api.py b/tests/api/test_payments_api.py
+index 4ca20a4..1087564 100644
+--- a/tests/api/test_payments_api.py
++++ b/tests/api/test_payments_api.py
+@@ -200,6 +200,14 @@ class TestRefund:
+         assert (body["status"], body["refunded"], body["refundable"]) == ("REFUNDED", money("205.75"), money("0.00"))
+         assert [r["amount"] for r in body["refunds"]] == [money("50.00"), money("155.75")]
+ 
++    def test_post_refund_refunds_exactly_the_amount_sent(self, client: TestClient) -> None:
++        response = refund(client, money("0.29"))
++
++        assert response.status_code == 201
++        body = response.json()
++        assert (body["refunded"], body["refundable"]) == (money("0.29"), money("205.46"))
++        assert body["refunds"][0]["amount"] == money("0.29")
++
+     def test_post_refund_returns_422_when_reason_is_unknown(self, client: TestClient) -> None:
+         response = refund(client, money("10.00"), reason="BECAUSE")
+ 
+diff --git a/tests/api/test_pricing_api.py b/tests/api/test_pricing_api.py
+index f7e33a4..97efddb 100644
+--- a/tests/api/test_pricing_api.py
++++ b/tests/api/test_pricing_api.py
+@@ -44,7 +44,7 @@ def quote(client: TestClient, **body: Any) -> dict[str, Any]:
+ class TestMoneyModel:
+     @pytest.mark.parametrize(
+         ("amount", "cents"),
+-        [("12.30", 1230), ("12.3", 1230), ("1000", 100000), ("-4.05", -405)],
++        [("12.30", 1230), ("12.3", 1230), ("1.15", 115), ("0.29", 29), ("1000", 100000), ("-4.05", -405)],
+     )
+     def test_to_money_converts_decimal_string_to_exact_cents(self, amount: str, cents: int) -> None:
+         assert MoneyModel(amount=amount, currency="EUR").to_money() == Money(cents, "EUR")
+@@ -88,6 +88,16 @@ class TestPriceEndpoints:
+         assert response.status_code == 422
+         assert response.json()["error"] == "invalid_period"
+ 
++    def test_put_price_returns_list_price_and_get_price_returns_it(self, priced: TestClient) -> None:
++        response = priced.put("/price-lists/BASE/prices/CHAIR-OAK-L", json={"unit_price": money("1.15")})
++
++        assert response.status_code == 200
++        assert response.json() == {"sku": "CHAIR-OAK-L", "price_list_code": "BASE", "unit_price": money("1.15")}
++        assert priced.get("/prices/CHAIR-OAK-L", params={"currency": "EUR"}).json() == {
++            "sku": "CHAIR-OAK-L",
++            "unit_price": money("1.15"),
++        }
++
+     @pytest.mark.parametrize(
+         ("path", "unit_price", "status", "error"),
+         [
+diff --git a/tests/api/test_shipping_api.py b/tests/api/test_shipping_api.py
+index de16957..472ae48 100644
+--- a/tests/api/test_shipping_api.py
++++ b/tests/api/test_shipping_api.py
+@@ -172,6 +172,14 @@ class TestNetworkEndpoints:
+         assert (response.status_code, response.json()) == (200, {"brackets": brackets})
+         assert client.get("/shipping/tariff").json() == {"brackets": brackets}
+ 
++    def test_put_tariff_keeps_bracket_prices_to_the_cent(self, client: TestClient) -> None:
++        brackets = [{"max_grams": 2000, "price": money("1.15")}, {"max_grams": 10000, "price": money("8.90")}]
++
++        response = client.put("/shipping/tariff", json={"brackets": brackets})
++
++        assert (response.status_code, response.json()) == (200, {"brackets": brackets})
++        assert client.get("/shipping/tariff").json() == {"brackets": brackets}
++
+     def test_post_holiday_returns_201_and_rejects_the_same_day_twice(self, client: TestClient) -> None:
+         body = {"day": "2026-05-01", "name": "Labour Day"}
+ 

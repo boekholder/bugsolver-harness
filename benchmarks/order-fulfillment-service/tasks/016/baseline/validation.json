@@ -1,0 +1,107 @@
+{
+  "task_id": "ofs-delivered-too-early",
+  "ok": true,
+  "validated_at": "2027-01-02T15:31:04+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1385,
+      "failed": 2
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 2
+    },
+    "select-p2p": {
+      "passed": 18
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_post_deliver_marks_parcel_delivered_and_the_order_once_every_parcel_is_in",
+    "tests.services.test_shipments.TestDeliver::test_deliver_keeps_shipped_order_while_another_parcel_is_still_on_its_way"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_get_shipping_plan_lists_one_parcel_per_warehouse",
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_post_shipment_returns_201_with_the_dispatched_parcel",
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_post_shipment_moves_the_order_to_partially_shipped_and_shows_shipped_parts",
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_post_shipment_returns_409_when_the_warehouse_has_shipped_already",
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_post_shipment_returns_409_when_the_order_is_not_paid",
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_get_shipment_returns_404_when_shipment_is_unknown",
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_post_deliver_returns_409_when_parcel_was_delivered_already",
+    "tests.domain.orders.test_model.TestTransitions::test_mark_delivered_moves_shipped_order_to_delivered",
+    "tests.domain.orders.test_model.TestTransitions::test_mark_delivered_is_rejected_when_order_is_only_partially_shipped",
+    "tests.domain.shipping.test_model::test_deliver_marks_parcel_delivered_at_the_given_time_and_keeps_the_rest",
+    "tests.domain.shipping.test_model::test_deliver_is_rejected_when_parcel_was_delivered_already",
+    "tests.domain.shipping.test_model::test_shipment_delivered_happens_at_delivery_and_names_the_promised_date",
+    "tests.services.test_shipments.TestDeliver::test_deliver_records_the_arrival_and_writes_delivered_event",
+    "tests.services.test_shipments.TestDeliver::test_deliver_keeps_partially_shipped_order_while_units_are_still_in_the_warehouse",
+    "tests.services.test_shipments.TestDeliver::test_deliver_of_the_last_parcel_marks_the_order_delivered",
+    "tests.services.test_shipments.TestDeliver::test_deliver_keeps_a_cancelled_order_cancelled",
+    "tests.services.test_shipments.TestDeliver::test_deliver_is_rejected_and_writes_nothing_when_parcel_was_delivered_already",
+    "tests.services.test_shipments.TestDeliver::test_deliver_raises_not_found_when_shipment_is_unknown"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "34fef3441becec82d97ea8f0568f30cbc416faac370f8cd511ca53d04146eaff",
+      "test_patch": "ead92c109fb6a19fe7c7419bde346b8d3506824f7c18f1c8be7eae7e5c6dcae6",
+      "gold_patch": "7d81f55d87bb17d975168cd18104f3bcc6e39d64a887bfb8ba040f408728b645"
+    },
+    "fail_to_pass_tests": [
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_deliver_marks_parcel_delivered_and_the_order_once_every_parcel_is_in",
+      "tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_shipped_order_while_another_parcel_is_still_on_its_way"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipping_plan_lists_one_parcel_per_warehouse",
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_returns_201_with_the_dispatched_parcel",
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_moves_the_order_to_partially_shipped_and_shows_shipped_parts",
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_returns_409_when_the_warehouse_has_shipped_already",
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_returns_409_when_the_order_is_not_paid",
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipment_returns_404_when_shipment_is_unknown",
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_deliver_returns_409_when_parcel_was_delivered_already",
+      "tests/domain/orders/test_model.py::TestTransitions::test_mark_delivered_moves_shipped_order_to_delivered",
+      "tests/domain/orders/test_model.py::TestTransitions::test_mark_delivered_is_rejected_when_order_is_only_partially_shipped",
+      "tests/domain/shipping/test_model.py::test_deliver_marks_parcel_delivered_at_the_given_time_and_keeps_the_rest",
+      "tests/domain/shipping/test_model.py::test_deliver_is_rejected_when_parcel_was_delivered_already",
+      "tests/domain/shipping/test_model.py::test_shipment_delivered_happens_at_delivery_and_names_the_promised_date",
+      "tests/services/test_shipments.py::TestDeliver::test_deliver_records_the_arrival_and_writes_delivered_event",
+      "tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_partially_shipped_order_while_units_are_still_in_the_warehouse",
+      "tests/services/test_shipments.py::TestDeliver::test_deliver_of_the_last_parcel_marks_the_order_delivered",
+      "tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_a_cancelled_order_cancelled",
+      "tests/services/test_shipments.py::TestDeliver::test_deliver_is_rejected_and_writes_nothing_when_parcel_was_delivered_already",
+      "tests/services/test_shipments.py::TestDeliver::test_deliver_raises_not_found_when_shipment_is_unknown"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

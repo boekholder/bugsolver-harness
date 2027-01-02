@@ -1,0 +1,149 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-refund-full-rest
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A payment cannot be refunded in full.
+  category: validation
+  tags:
+    - payments
+    - off_by_one_boundary
+  difficulty_dimensions:
+    localization: low
+    observability: medium
+    repair: low
+    overall: low
+  symptom_trap: false
+
+problem:
+  error_desc: A refund may give back anything up to what is still refundable on the payment. Refunding exactly the remaining
+    amount is rejected as exceeding it, so a payment can never be refunded completely through the refund endpoint.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination": "DE-EAST"}`
+      → `ord-000001`, gross 118.76 EUR'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_visa"}`, header `Idempotency-Key: pay-key-1` → `pay-000001`,
+      `refundable` 118.76 EUR'
+    - 'When `POST /payments/pay-000001/refunds` `{"amount": {"amount": "118.76", "currency": "EUR"}, "reason": "RETURNED_GOODS"}`,
+      header `Idempotency-Key: refund-key-1`'
+  actual_behavior: '`409` `{"error": "refund_exceeds_refundable", "message": "cannot refund 11876 cents of payment ''pay-000001'',
+    only 11876 cents are left"}`'
+  expected_behavior: '`201`, the payment has `status` `REFUNDED`, `refunded` 118.76 EUR, `refundable` 0.00 EUR and one refund
+    of 118.76 EUR on line 1. The same holds when the rest is refunded after earlier partial refunds. A refund of one cent
+    more than is left is still rejected with `409 refund_exceeds_refundable`.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: A refund of exactly the remaining refundable amount is rejected as exceeding it, so a payment can never be
+    refunded completely through the refund endpoint.
+  root_cause:
+    type: incorrect_condition
+    description: The refund limit check uses >= instead of >.
+  locations:
+    - file: src/order_fulfillment/domain/payments/model.py
+      symbol: Payment.refund
+      from_line: 167
+      to_line: 167
+  related_components:
+    - src/order_fulfillment/api/payments.py
+    - src/order_fulfillment/services/payments.py
+    - src/order_fulfillment/domain/payments
+    - src/order_fulfillment/persistence/payments.py
+  expected_files:
+    - src/order_fulfillment/domain/payments/model.py
+    - tests/api/test_payments_api.py
+    - tests/domain/payments/test_model.py
+    - tests/persistence/test_payment_repositories.py
+    - tests/services/test_payment_refunds.py
+  expected_symbols:
+    - Payment.refund
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 60
+  max_tokens: 2000000
+  timeout_s: 1800
+  max_model_calls: 80
+  max_tool_calls: 150
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_of_exactly_the_refundable_rest_marks_payment_refunded
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_of_the_whole_amount_at_once_marks_payment_refunded
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_raises_exceeds_refundable_when_payment_is_already_fully_refunded
+    - tests/domain/payments/test_model.py::test_refunding_the_rest_returns_exactly_what_was_paid_on_every_line
+    - tests/domain/payments/test_model.py::test_refunds_never_give_back_more_on_a_line_than_was_paid_for_it
+    - tests/services/test_payment_refunds.py::TestRefund::test_refund_of_the_rest_marks_payment_refunded
+    - tests/services/test_payment_refunds.py::TestRefund::test_refund_leaves_the_order_as_it_is
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_payment_is_already_fully_refunded
+    - tests/persistence/test_payment_repositories.py::test_captured_for_order_finds_payment_that_was_fully_refunded
+    - tests/api/test_payments_api.py::TestRefund::test_post_refund_of_the_whole_rest_marks_payment_refunded
+  pass_to_pass_tests:
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_splits_amount_over_lines_by_their_paid_amounts
+    - tests/domain/payments/test_model.py::TestRefund::test_second_refund_splits_by_what_is_still_refundable_on_each_line
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_of_a_single_cent_goes_to_the_line_with_the_largest_share
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_gives_nothing_back_on_a_line_that_was_free
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_leaves_the_original_payment_unchanged
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_raises_exceeds_refundable_when_amount_is_one_cent_more_than_is_left
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_raises_invalid_request_when_amount_is_not_positive[0]
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_raises_invalid_request_when_amount_is_not_positive[-1]
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_raises_invalid_request_when_amount_is_not_positive[-500]
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_raises_currency_mismatch_when_amount_is_in_another_currency
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_raises_invalid_state_when_payment_was_declined
+    - tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_accepts_exactly_what_is_left_on_a_line_after_an_earlier_refund
+    - tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_marks_payment_refunded_when_it_gives_back_everything_left
+    - tests/domain/payments/test_model.py::TestRefundLines::test_refund_lines_raises_exceeds_refundable_when_a_line_gets_one_cent_more_than_is_left
+    - tests/services/test_payment_refunds.py::TestRefund::test_refund_stores_partial_refund_split_over_the_order_lines
+    - tests/services/test_payment_refunds.py::TestRefund::test_refund_pays_money_back_through_the_gateway_under_the_request_key
+    - tests/services/test_payment_refunds.py::TestRefund::test_refund_writes_refund_issued_event
+    - tests/services/test_payment_refunds.py::TestRefundRejected::test_refund_is_rejected_and_changes_nothing_when_amount_exceeds_the_rest_by_one_cent
+    - tests/services/test_payment_refunds.py::TestRefundRejected::test_refund_raises_currency_mismatch_when_amount_is_not_in_the_payment_currency
+    - tests/services/test_payment_refunds.py::TestRefundRejected::test_refund_raises_invalid_state_when_payment_was_declined
+    - tests/services/test_payment_refunds.py::TestRefundIdempotency::test_refund_returns_payment_without_refunding_again_when_request_is_repeated
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_the_whole_payment
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_only_what_was_not_refunded_before
+    - tests/api/test_payments_api.py::TestRefund::test_post_refund_returns_payment_with_refund_split_over_lines
+    - tests/api/test_payments_api.py::TestRefund::test_post_refund_returns_409_when_amount_exceeds_what_is_left
+    - tests/api/test_payments_api.py::TestRefund::test_post_refund_returns_422_when_amount_is_not_positive
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/payments/model.py
+    - tests/api/test_payments_api.py
+    - tests/domain/payments/test_model.py
+    - tests/persistence/test_payment_repositories.py
+    - tests/services/test_payment_refunds.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

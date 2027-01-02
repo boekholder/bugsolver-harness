@@ -1,0 +1,153 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-bundle-discontinued-part
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A bundle with a discontinued component can still be ordered.
+  category: validation
+  tags:
+    - catalog
+    - wrong_variable
+  difficulty_dimensions:
+    localization: medium
+    observability: high
+    repair: low
+    overall: medium
+  symptom_trap: true
+
+problem:
+  error_desc: An item can only be sold if neither it nor anything it contains, directly or through nested bundles, is discontinued.
+    A bundle whose component was discontinued is still accepted in orders. The same rule applies to quotes, to exploding items
+    into variants and to defining new bundles from such a bundle.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /products` `{"code": "LAMP", "name": "Lamp", "category_code": "FURNITURE", "attribute_names": []}`'
+    - 'And `POST /products/LAMP/variants` `{"sku": "LAMP-BRASS", "attributes": {}, "weight_grams": 1800, "dimensions": {"length_mm":
+      300, "width_mm": 300, "height_mm": 600}}`'
+    - 'And `PUT /price-lists/STANDARD/prices/LAMP-BRASS` `{"unit_price": {"amount": "30.00", "currency": "EUR"}}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "LAMP-BRASS", "quantity": 10}`'
+    - 'And `POST /bundles` `{"sku": "SET-READING", "name": "Reading corner", "category_code": "FURNITURE", "components": [{"sku":
+      "CHAIR-OAK", "quantity": 1}, {"sku": "LAMP-BRASS", "quantity": 1}]}`'
+    - And `POST /items/LAMP-BRASS/discontinue` → `affected_bundles` `["SET-READING"]`
+    - 'When `POST /orders` `{"items": [{"sku": "SET-READING", "quantity": 1}], "currency": "EUR", "destination": "DE-EAST"}`'
+  actual_behavior: '`201`, `ord-000001` is `PLACED` with one line SET-READING at 79.90 EUR.'
+  expected_behavior: '`409` `{"error": "item_not_sellable", "message": "item ''SET-READING'' cannot be sold, discontinued:
+    LAMP-BRASS"}`; no stock is reserved. `POST /quotes` and `POST /items/explode` with SET-READING answer the same way, and
+    a new bundle containing SET-READING is rejected. When an item is discontinued, only bundles that were still sellable until
+    then are reported as affected.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The sellability check only looks at the item itself instead of everything it contains, so a bundle with a discontinued
+    component can still be ordered, quoted, exploded and used in new bundles.
+  root_cause:
+    type: wrong_reference
+    description: The inactive parts are searched among the item alone instead of all parts reachable from it.
+  locations:
+    - file: src/order_fulfillment/domain/catalog/composition.py
+      symbol: inactive_parts
+      from_line: 95
+      to_line: 95
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/api/catalog.py
+    - src/order_fulfillment/services/catalog.py
+    - src/order_fulfillment/persistence/catalog.py
+    - src/order_fulfillment/services/pricing.py
+  expected_files:
+    - src/order_fulfillment/domain/catalog/composition.py
+    - tests/api/test_catalog_api.py
+    - tests/api/test_orders_api.py
+    - tests/domain/catalog/test_composition.py
+    - tests/services/test_catalog_bundles.py
+    - tests/services/test_order_placement.py
+    - tests/services/test_pricing_quotes.py
+  expected_symbols:
+    - inactive_parts
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_discontinue_variant_reports_affected_bundles_and_bundle_becomes_unsellable
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_409_when_an_item_is_not_sellable
+    - tests/domain/catalog/test_composition.py::TestInactiveParts::test_inactive_parts_lists_discontinued_items_anywhere_in_the_bundle_sorted
+    - tests/services/test_catalog_bundles.py::TestDefineBundle::test_define_bundle_raises_item_not_sellable_when_component_contains_discontinued_variant
+    - tests/services/test_catalog_bundles.py::TestDiscontinue::test_discontinue_skips_active_bundles_that_were_already_unsellable
+    - tests/services/test_catalog_bundles.py::TestDiscontinue::test_discontinue_bundle_deactivates_only_the_bundle
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_is_sellable_turns_false_for_bundles_containing_a_discontinued_variant
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_item_not_sellable_naming_the_ordered_item_and_discontinued_parts
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_raises_not_sellable_when_bundle_contains_discontinued_variant
+    - tests/services/test_pricing_quotes.py::TestRejectedQuotes::test_quote_raises_item_not_sellable_when_bundle_contains_discontinued_variant
+    - tests/api/test_orders_api.py::test_post_orders_returns_409_when_a_bundle_contains_a_discontinued_variant
+  pass_to_pass_tests:
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_discontinue_returns_409_when_item_is_already_discontinued
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_variant_quantities_summed_over_bundles_and_single_items
+    - tests/domain/catalog/test_composition.py::TestReachableAndContaining::test_reachable_lists_item_and_all_nested_parts_sorted
+    - tests/domain/catalog/test_composition.py::TestReachableAndContaining::test_reachable_lists_only_the_variant_itself_for_a_variant
+    - tests/domain/catalog/test_composition.py::TestReachableAndContaining::test_reachable_terminates_when_graph_contains_a_cycle
+    - tests/domain/catalog/test_composition.py::TestInactiveParts::test_inactive_parts_includes_the_item_itself
+    - tests/domain/catalog/test_composition.py::TestInactiveParts::test_inactive_parts_is_empty_when_everything_is_active
+    - tests/services/test_catalog_bundles.py::TestDefineBundle::test_define_bundle_persists_bundle_and_writes_bundle_defined_event
+    - tests/services/test_catalog_bundles.py::TestDefineBundle::test_define_bundle_raises_unknown_item_for_first_unknown_component_in_given_order
+    - tests/services/test_catalog_bundles.py::TestDefineBundle::test_define_bundle_accepts_maximum_depth_and_rejects_one_level_more
+    - tests/services/test_catalog_bundles.py::TestDiscontinue::test_discontinue_variant_reports_sellable_bundles_containing_it_and_writes_event
+    - tests/services/test_catalog_bundles.py::TestDiscontinue::test_discontinue_reports_no_bundles_when_no_bundle_contains_the_item
+    - tests/services/test_catalog_bundles.py::TestDiscontinue::test_discontinue_raises_item_discontinued_and_writes_nothing_when_already_discontinued
+    - tests/services/test_catalog_bundles.py::TestDiscontinue::test_discontinue_raises_unknown_item_when_sku_is_missing
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_contents_resolves_one_unit_into_variants_through_nested_bundles
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_contents_raises_unknown_item_when_sku_is_missing
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_is_sellable_raises_unknown_item_when_sku_is_missing
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_variants_inside_bundles_but_keeps_bundle_as_order_line
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_stores_destination_and_freezes_bundle_contents_as_line_parts
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/catalog/composition.py
+    - tests/api/test_catalog_api.py
+    - tests/api/test_orders_api.py
+    - tests/domain/catalog/test_composition.py
+    - tests/services/test_catalog_bundles.py
+    - tests/services/test_order_placement.py
+    - tests/services/test_pricing_quotes.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

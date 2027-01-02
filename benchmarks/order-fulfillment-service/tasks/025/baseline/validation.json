@@ -1,0 +1,95 @@
+{
+  "task_id": "ofs-bundle-price-after-change",
+  "ok": true,
+  "validated_at": "2027-01-02T15:41:23+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1385,
+      "failed": 2
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 2
+    },
+    "select-p2p": {
+      "passed": 12
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.events.test_handlers::test_subscriptions_name_each_reaction_once_in_the_order_they_run",
+    "tests.events.test_handlers.TestPriceCache::test_bundle_change_reaches_the_cache_once_events_are_dispatched"
+  ],
+  "pass_to_pass_ids": [
+    "tests.events.test_handlers.TestCancelledOrderRefund::test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched",
+    "tests.events.test_handlers.TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched",
+    "tests.events.test_handlers.TestPriceCache::test_price_change_by_another_instance_reaches_the_cache_once_events_are_dispatched",
+    "tests.services.test_catalog_bundles.TestExplode::test_explode_after_component_change_uses_new_components",
+    "tests.services.test_pricing_cache.TestCacheHits::test_repeated_price_lookup_is_served_from_cache",
+    "tests.services.test_pricing_cache.TestCacheHits::test_bundle_lookup_caches_bundle_prices_components_and_component_prices",
+    "tests.services.test_pricing_cache.TestCacheHits::test_quote_reuses_prices_cached_by_earlier_lookups",
+    "tests.services.test_pricing_cache.TestCacheHits::test_cached_prices_still_follow_list_periods_as_time_passes",
+    "tests.services.test_pricing_cache.TestInvalidation::test_set_price_makes_new_price_visible_at_once_and_keeps_other_items_cached",
+    "tests.services.test_pricing_cache.TestInvalidation::test_price_change_by_another_instance_is_visible_after_its_event_is_handled",
+    "tests.services.test_pricing_cache.TestInvalidation::test_bundle_change_is_visible_after_its_event_is_handled",
+    "tests.services.test_pricing_cache.TestInvalidation::test_handle_event_keeps_cache_for_unrelated_events"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "aac740ec028178d3c86a2aad73af05241e79f1341a9fce9724e255f501368c99",
+      "test_patch": "d229b3e2615daa26d2c4ebf49fab7c4016bc172a54f97683525cefc542f21708",
+      "gold_patch": "39097b356c882af1f3bb51541bec448c6fe9b254d82c0b19b50b2ea32bf1ecc7"
+    },
+    "fail_to_pass_tests": [
+      "tests/events/test_handlers.py::test_subscriptions_name_each_reaction_once_in_the_order_they_run",
+      "tests/events/test_handlers.py::TestPriceCache::test_bundle_change_reaches_the_cache_once_events_are_dispatched"
+    ],
+    "pass_to_pass_tests": [
+      "tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched",
+      "tests/events/test_handlers.py::TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched",
+      "tests/events/test_handlers.py::TestPriceCache::test_price_change_by_another_instance_reaches_the_cache_once_events_are_dispatched",
+      "tests/services/test_catalog_bundles.py::TestExplode::test_explode_after_component_change_uses_new_components",
+      "tests/services/test_pricing_cache.py::TestCacheHits::test_repeated_price_lookup_is_served_from_cache",
+      "tests/services/test_pricing_cache.py::TestCacheHits::test_bundle_lookup_caches_bundle_prices_components_and_component_prices",
+      "tests/services/test_pricing_cache.py::TestCacheHits::test_quote_reuses_prices_cached_by_earlier_lookups",
+      "tests/services/test_pricing_cache.py::TestCacheHits::test_cached_prices_still_follow_list_periods_as_time_passes",
+      "tests/services/test_pricing_cache.py::TestInvalidation::test_set_price_makes_new_price_visible_at_once_and_keeps_other_items_cached",
+      "tests/services/test_pricing_cache.py::TestInvalidation::test_price_change_by_another_instance_is_visible_after_its_event_is_handled",
+      "tests/services/test_pricing_cache.py::TestInvalidation::test_bundle_change_is_visible_after_its_event_is_handled",
+      "tests/services/test_pricing_cache.py::TestInvalidation::test_handle_event_keeps_cache_for_unrelated_events"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

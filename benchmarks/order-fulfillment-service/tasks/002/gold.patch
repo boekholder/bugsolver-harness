@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/reporting/window.py b/src/order_fulfillment/domain/reporting/window.py
+index 6d050f9..cded3bf 100644
+--- a/src/order_fulfillment/domain/reporting/window.py
++++ b/src/order_fulfillment/domain/reporting/window.py
+@@ -68,6 +68,8 @@ class ReportWindow:
+             ZoneInfo(self.time_zone)
+         except (ZoneInfoNotFoundError, ValueError) as error:
+             raise InvalidReportRequestError(f"unknown time zone: {self.time_zone!r}") from error
++        if self.last_day < self.first_day:
++            raise InvalidReportRequestError(f"the window ends on {self.last_day}, before it starts on {self.first_day}")
+         if self.days > MAX_WINDOW_DAYS:
+             raise InvalidReportRequestError(f"a report covers at most {MAX_WINDOW_DAYS} days, got {self.days}")
+ 

@@ -1,0 +1,235 @@
+diff --git a/tests/api/test_catalog_api.py b/tests/api/test_catalog_api.py
+index bad007d..8b819d8 100644
+--- a/tests/api/test_catalog_api.py
++++ b/tests/api/test_catalog_api.py
+@@ -132,6 +132,27 @@ class TestProductEndpoints:
+ 
+ 
+ class TestBundleEndpoints:
++    def test_post_bundle_returns_contents_and_sellable_flag(self, catalog: TestClient) -> None:
++        body = {
++            "sku": "SET-ROOM",
++            "name": "Room",
++            "category_code": "HOME",
++            "components": [{"sku": "SET-PAIR", "quantity": 3}, {"sku": "LAMP-BRASS", "quantity": 2}],
++        }
++
++        response = catalog.post("/bundles", json=body)
++
++        assert response.status_code == 201
++        assert response.json() == {
++            "sku": "SET-ROOM",
++            "name": "Room",
++            "category_code": "HOME",
++            "active": True,
++            "components": [{"sku": "SET-PAIR", "quantity": 3}, {"sku": "LAMP-BRASS", "quantity": 2}],
++            "sellable": True,
++            "contents": [{"sku": "CHAIR-OAK-L", "quantity": 6}, {"sku": "LAMP-BRASS", "quantity": 5}],
++        }
++
+     def test_put_components_returns_409_with_bundle_cycle_when_bundle_would_contain_itself(
+         self, catalog: TestClient
+     ) -> None:
+@@ -195,6 +216,16 @@ class TestDiscontinueAndExplode:
+         assert response.status_code == 409
+         assert response.json()["error"] == "item_discontinued"
+ 
++    def test_explode_returns_variant_quantities_summed_over_bundles_and_single_items(self, catalog: TestClient) -> None:
++        body = {"items": [{"sku": "SET-PAIR", "quantity": 3}, {"sku": "LAMP-BRASS", "quantity": 3}]}
++
++        response = catalog.post("/items/explode", json=body)
++
++        assert response.status_code == 200
++        assert response.json() == {
++            "items": [{"sku": "CHAIR-OAK-L", "quantity": 6}, {"sku": "LAMP-BRASS", "quantity": 6}]
++        }
++
+     def test_explode_returns_409_when_an_item_is_not_sellable(self, catalog: TestClient) -> None:
+         catalog.post("/items/CHAIR-OAK-L/discontinue")
+ 
+diff --git a/tests/domain/catalog/test_composition.py b/tests/domain/catalog/test_composition.py
+index cbca202..9f91af0 100644
+--- a/tests/domain/catalog/test_composition.py
++++ b/tests/domain/catalog/test_composition.py
+@@ -38,6 +38,16 @@ class TestExpand:
+     def test_expand_returns_variant_itself_when_sku_is_not_a_bundle(self) -> None:
+         assert expand("CHAIR", 7, GRAPH) == {"CHAIR": 7}
+ 
++    def test_expand_multiplies_component_quantities_by_ordered_quantity(self) -> None:
++        assert expand("SET-OFFICE", 2, GRAPH) == {"CHAIR": 6, "DESK": 2}
++
++    def test_expand_multiplies_quantities_along_nested_bundles(self) -> None:
++        assert expand("SET-HOME", 3, GRAPH) == {"CHAIR": 18, "DESK": 6, "LAMP": 15}
++
++    def test_expand_counts_variant_once_per_path_when_reached_on_several_paths(self) -> None:
++        # direct 4 + via SET-OFFICE 3 + via SET-HOME (2 x SET-OFFICE) 6
++        assert expand("SET-DUO", 1, GRAPH) == {"CHAIR": 13, "DESK": 3, "LAMP": 5}
++
+     def test_expand_returns_variants_sorted_by_sku(self) -> None:
+         assert list(expand("SET-HOME", 1, GRAPH)) == ["CHAIR", "DESK", "LAMP"]
+ 
+@@ -51,6 +61,11 @@ class TestExpand:
+ 
+ 
+ class TestExplode:
++    def test_explode_adds_up_variants_needed_by_several_items(self) -> None:
++        result = explode({"SET-OFFICE": 2, "CHAIR": 5, "LAMP": 1}, GRAPH)
++
++        assert result == {"CHAIR": 11, "DESK": 2, "LAMP": 1}
++
+     def test_explode_returns_variants_sorted_by_sku(self) -> None:
+         assert list(explode({"LAMP": 1, "SET-OFFICE": 1}, GRAPH)) == ["CHAIR", "DESK", "LAMP"]
+ 
+@@ -178,6 +193,15 @@ def reference_expand(sku: str, graph: Mapping[str, Sequence[BundleComponent]]) -
+ 
+ 
+ class TestCompositionProperties:
++    @given(layered_graphs(), st.integers(1, 9))
++    def test_expand_scales_linearly_with_quantity_and_matches_reference(
++        self, data: tuple[Graph, list[str]], quantity: int
++    ) -> None:
++        graph, bundles = data
++        for sku in bundles:
++            single = reference_expand(sku, graph)
++            assert expand(sku, quantity, graph) == {v: q * quantity for v, q in sorted(single.items())}
++
+     @given(layered_graphs())
+     def test_expand_yields_only_variants_reachable_from_the_bundle(self, data: tuple[Graph, list[str]]) -> None:
+         graph, bundles = data
+diff --git a/tests/services/test_catalog_bundles.py b/tests/services/test_catalog_bundles.py
+index b8e7545..34c6845 100644
+--- a/tests/services/test_catalog_bundles.py
++++ b/tests/services/test_catalog_bundles.py
+@@ -5,6 +5,7 @@ import pytest
+ 
+ from order_fulfillment.domain.catalog import (
+     Bundle,
++    BundleComponent,
+     BundleCycleError,
+     BundleTooDeepError,
+     DuplicateSkuError,
+@@ -110,6 +111,25 @@ class TestDefineBundle:
+ 
+ 
+ class TestChangeBundleComponents:
++    def test_change_bundle_components_replaces_components_and_writes_event_with_previous_ones(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++        clock.advance(timedelta(minutes=9))
++
++        changed = service.change_bundle_components("SET-PAIR", parts(CHAIR_ASH_M=2, LAMP_BRASS=3))
++
++        assert changed.components == tuple(parts(CHAIR_ASH_M=2, LAMP_BRASS=3))
++        assert service.get_bundle("SET-PAIR") == changed
++        assert service.contents("SET-ROOM") == {"CHAIR-ASH-M": 10, "LAMP-BRASS": 9}
++        last = outbox_events(connection)[-1]
++        assert (last.event_type, last.occurred_at) == ("catalog.bundle_changed", START + timedelta(minutes=9))
++        assert last.payload == {
++            "sku": "SET-PAIR",
++            "components": [{"sku": "CHAIR-ASH-M", "quantity": 2}, {"sku": "LAMP-BRASS", "quantity": 3}],
++            "previous_components": [{"sku": "CHAIR-OAK-L", "quantity": 2}, {"sku": "LAMP-BRASS", "quantity": 1}],
++        }
++
+     def test_change_bundle_components_raises_cycle_and_keeps_components_when_change_closes_a_loop(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -230,6 +250,15 @@ class TestDiscontinue:
+ 
+ 
+ class TestContentsAndSellability:
++    def test_contents_resolves_one_unit_into_variants_through_nested_bundles(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++
++        assert service.contents("SET-ROOM") == {"CHAIR-ASH-M": 4, "CHAIR-OAK-L": 6, "LAMP-BRASS": 3}
++        assert service.contents("SET-PAIR") == {"CHAIR-OAK-L": 2, "LAMP-BRASS": 1}
++        assert service.contents("LAMP-BRASS") == {"LAMP-BRASS": 1}
++
+     def test_contents_raises_unknown_item_when_sku_is_missing(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -257,6 +286,15 @@ class TestContentsAndSellability:
+ 
+ 
+ class TestExplode:
++    def test_explode_sums_variants_over_bundles_and_single_items(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++
++        result = service.explode([("SET-ROOM", 2), ("CHAIR-OAK-L", 5), ("SET-PAIR", 1)])
++
++        assert result == {"CHAIR-ASH-M": 8, "CHAIR-OAK-L": 19, "LAMP-BRASS": 7}
++
+     def test_explode_raises_invalid_item_request_when_same_sku_is_given_twice(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -309,3 +347,11 @@ class TestExplode:
+ 
+     def test_explode_accepts_quantity_of_one(self, connection: sqlite3.Connection, clock: FixedClock) -> None:
+         assert catalog_service(connection, clock).explode([("LAMP-BRASS", 1)]) == {"LAMP-BRASS": 1}
++
++    def test_explode_after_component_change_uses_new_components(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++        service.change_bundle_components("SET-PAIR", [BundleComponent("LAMP-BRASS", 4)])
++
++        assert service.explode([("SET-ROOM", 1)]) == {"CHAIR-ASH-M": 4, "LAMP-BRASS": 12}
+diff --git a/tests/services/test_order_placement.py b/tests/services/test_order_placement.py
+index bb7880d..db0dae1 100644
+--- a/tests/services/test_order_placement.py
++++ b/tests/services/test_order_placement.py
+@@ -14,6 +14,7 @@ from order_fulfillment.domain.orders import InvalidOrderRequestError, LinePart,
+ from order_fulfillment.domain.pricing import DiscountScope, MissingExchangeRateError, UnknownCouponError
+ from order_fulfillment.domain.shipping import UnknownZoneError
+ from tests.conftest import START
++from tests.services.catalog_support import parts
+ from tests.services.inventory_support import TTL, level, outbox_events, outbox_types
+ from tests.services.orders_support import RepeatingIdGenerator, count_rows, order_shop
+ from tests.services.pricing_support import discount, eur
+@@ -59,6 +60,20 @@ class TestPlaceOrder:
+         assert level(shop.inventory, "BER", "CHAIR-OAK-L") == StockLevel("BER", "CHAIR-OAK-L", on_hand=5, reserved=3)
+         assert level(shop.inventory, "BER", "LAMP-BRASS") == StockLevel("BER", "LAMP-BRASS", on_hand=4, reserved=2)
+ 
++    def test_place_order_reserves_the_variants_inside_bundles_but_keeps_bundle_as_order_line(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = order_shop(connection, clock)
++
++        order = shop.orders.place_order([("SET-PAIR", 2), ("LAMP-BRASS", 1)], "EUR", "DE-EAST")
++
++        assert [(line.sku, line.quantity, line.unit_price, line.tax_rate_bp) for line in order.lines] == [
++            ("SET-PAIR", 2, eur(11270), 1900),
++            ("LAMP-BRASS", 1, eur(1290), 700),
++        ]
++        reservation = shop.inventory.get_reservation(order.reservation_id)
++        assert reservation.lines == (ReservationLine("CHAIR-OAK-L", "BER", 4), ReservationLine("LAMP-BRASS", "BER", 3))
++
+     def test_place_order_writes_reserved_and_placed_events_in_that_order(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -223,6 +238,21 @@ class TestPlaceOrder:
+         assert shop.orders.list_orders() == []
+         assert outbox_types(connection) == events
+ 
++    def test_place_order_stores_destination_and_freezes_bundle_contents_as_line_parts(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = order_shop(connection, clock)
++
++        order = shop.orders.place_order([("SET-ROOM", 1), ("LAMP-BRASS", 2)], "EUR", "DE-SOUTH")
++        shop.catalog.change_bundle_components("SET-PAIR", parts(CHAIR_OAK_L=1))
++
++        stored = shop.orders.get_order(order.id)
++        assert stored.destination == "DE-SOUTH"
++        assert [line.parts for line in stored.lines] == [
++            (LinePart("CHAIR-ASH-M", 4), LinePart("CHAIR-OAK-L", 6), LinePart("LAMP-BRASS", 3)),
++            (LinePart("LAMP-BRASS", 2),),
++        ]
++
+     def test_place_order_raises_not_sellable_when_bundle_contains_discontinued_variant(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

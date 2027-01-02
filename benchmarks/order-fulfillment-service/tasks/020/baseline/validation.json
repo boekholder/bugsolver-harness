@@ -1,0 +1,153 @@
+{
+  "task_id": "ofs-declined-payment-keeps-stock",
+  "ok": true,
+  "validated_at": "2027-01-02T15:35:31+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1377,
+      "failed": 10
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 10
+    },
+    "select-p2p": {
+      "passed": 33
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_402_and_cancels_order_when_payment_is_declined",
+    "tests.api.test_reporting_api.TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures",
+    "tests.persistence.test_reporting_queries.TestOrdersAndShipments::test_order_counts_give_placed_orders_and_how_many_of_them_were_cancelled",
+    "tests.services.test_payment_capture.TestDecline::test_declined_capture_raises_payment_declined_and_records_the_attempt",
+    "tests.services.test_payment_capture.TestDecline::test_declined_capture_cancels_the_order_and_gives_its_stock_back",
+    "tests.services.test_payment_capture.TestIdempotency::test_capture_raises_payment_declined_again_when_key_of_a_declined_attempt_is_repeated",
+    "tests.services.test_payment_capture.TestQueries::test_payments_for_order_lists_recorded_attempts",
+    "tests.services.test_payment_refunds.TestRefundRejected::test_refund_raises_invalid_state_when_payment_was_declined",
+    "tests.services.test_reporting_service.TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window",
+    "tests.services.test_reporting_service.TestKpis::test_kpis_judge_punctuality_in_the_warehouse_time_zone_whatever_the_report_time_zone"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_captured_payment_and_marks_order_paid",
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_the_same_payment_when_request_is_repeated",
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_409_when_order_is_already_paid",
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_409_when_key_was_used_for_another_order",
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_409_when_reservation_has_run_out",
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_404_when_order_is_unknown",
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_422_when_idempotency_key_header_is_missing",
+    "tests.api.test_payments_api.TestCapture::test_post_payment_returns_422_when_idempotency_key_is_malformed",
+    "tests.services.test_inventory_reservations.TestRelease::test_release_frees_every_line_and_writes_released_event",
+    "tests.services.test_inventory_reservations.TestRelease::test_release_is_rejected_and_stock_unchanged_when_already_released",
+    "tests.services.test_inventory_reservations.TestRelease::test_release_raises_not_found_when_reservation_is_unknown",
+    "tests.services.test_inventory_reservations.TestRelease::test_release_rolls_back_all_lines_when_stored_stock_is_inconsistent",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_releases_reservation_and_writes_released_then_cancelled_event",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_records_the_given_reason_for_a_paid_order",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_is_rejected_and_changes_nothing_when_order_is_already_cancelled",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_is_rejected_and_keeps_stock_reserved_when_order_has_already_shipped",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_raises_not_found_when_order_does_not_exist",
+    "tests.services.test_payment_capture.TestCapture::test_capture_stores_payment_of_the_order_gross_and_marks_order_paid",
+    "tests.services.test_payment_capture.TestCapture::test_capture_writes_order_paid_and_payment_captured_events",
+    "tests.services.test_payment_capture.TestCapture::test_capture_confirms_the_reservation_and_keeps_the_stock_reserved",
+    "tests.services.test_payment_capture.TestCapture::test_capture_succeeds_one_second_before_the_reservation_runs_out",
+    "tests.services.test_payment_capture.TestCaptureRejected::test_capture_is_rejected_without_charging_when_reservation_runs_out_at_this_instant",
+    "tests.services.test_payment_capture.TestCaptureRejected::test_capture_is_rejected_when_reservation_has_already_been_expired",
+    "tests.services.test_payment_capture.TestCaptureRejected::test_capture_is_rejected_without_charging_when_order_is_already_paid",
+    "tests.services.test_payment_capture.TestCaptureRejected::test_capture_is_rejected_without_charging_when_order_is_cancelled",
+    "tests.services.test_payment_capture.TestCaptureRejected::test_capture_raises_order_not_found_when_order_is_unknown",
+    "tests.services.test_payment_capture.TestCaptureRejected::test_capture_raises_invalid_request_without_charging_when_token_or_key_is_malformed[-key-1]",
+    "tests.services.test_payment_capture.TestCaptureRejected::test_capture_raises_invalid_request_without_charging_when_token_or_key_is_malformed[tok_visa-]",
+    "tests.services.test_payment_capture.TestCaptureRejected::test_capture_rolls_back_everything_when_gateway_call_fails",
+    "tests.services.test_payment_capture.TestIdempotency::test_capture_returns_recorded_payment_without_charging_again_when_key_is_repeated",
+    "tests.services.test_payment_capture.TestIdempotency::test_capture_raises_key_reused_without_charging_when_key_belongs_to_another_order",
+    "tests.services.test_payment_capture.TestIdempotency::test_retried_capture_after_lost_gateway_answer_charges_only_once"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "0a6cd163a114b4a6f598dec0f78f7c7c10d31829bb920e0f05204f897f0f636d",
+      "test_patch": "3069d2c41d63ff1963e8bbbd065b7e189780f4a6b2e8345793f93bec8a8df72f",
+      "gold_patch": "ff4f0b0d60b6878c9a01236552506c93f8d9d9a6591a539e28bab3b6d2c40576"
+    },
+    "fail_to_pass_tests": [
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_402_and_cancels_order_when_payment_is_declined",
+      "tests/api/test_reporting_api.py::TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures",
+      "tests/persistence/test_reporting_queries.py::TestOrdersAndShipments::test_order_counts_give_placed_orders_and_how_many_of_them_were_cancelled",
+      "tests/services/test_payment_capture.py::TestDecline::test_declined_capture_raises_payment_declined_and_records_the_attempt",
+      "tests/services/test_payment_capture.py::TestDecline::test_declined_capture_cancels_the_order_and_gives_its_stock_back",
+      "tests/services/test_payment_capture.py::TestIdempotency::test_capture_raises_payment_declined_again_when_key_of_a_declined_attempt_is_repeated",
+      "tests/services/test_payment_capture.py::TestQueries::test_payments_for_order_lists_recorded_attempts",
+      "tests/services/test_payment_refunds.py::TestRefundRejected::test_refund_raises_invalid_state_when_payment_was_declined",
+      "tests/services/test_reporting_service.py::TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window",
+      "tests/services/test_reporting_service.py::TestKpis::test_kpis_judge_punctuality_in_the_warehouse_time_zone_whatever_the_report_time_zone"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_captured_payment_and_marks_order_paid",
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_the_same_payment_when_request_is_repeated",
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_409_when_order_is_already_paid",
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_409_when_key_was_used_for_another_order",
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_409_when_reservation_has_run_out",
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_404_when_order_is_unknown",
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_422_when_idempotency_key_header_is_missing",
+      "tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_422_when_idempotency_key_is_malformed",
+      "tests/services/test_inventory_reservations.py::TestRelease::test_release_frees_every_line_and_writes_released_event",
+      "tests/services/test_inventory_reservations.py::TestRelease::test_release_is_rejected_and_stock_unchanged_when_already_released",
+      "tests/services/test_inventory_reservations.py::TestRelease::test_release_raises_not_found_when_reservation_is_unknown",
+      "tests/services/test_inventory_reservations.py::TestRelease::test_release_rolls_back_all_lines_when_stored_stock_is_inconsistent",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_releases_reservation_and_writes_released_then_cancelled_event",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_records_the_given_reason_for_a_paid_order",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_changes_nothing_when_order_is_already_cancelled",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_keeps_stock_reserved_when_order_has_already_shipped",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_raises_not_found_when_order_does_not_exist",
+      "tests/services/test_payment_capture.py::TestCapture::test_capture_stores_payment_of_the_order_gross_and_marks_order_paid",
+      "tests/services/test_payment_capture.py::TestCapture::test_capture_writes_order_paid_and_payment_captured_events",
+      "tests/services/test_payment_capture.py::TestCapture::test_capture_confirms_the_reservation_and_keeps_the_stock_reserved",
+      "tests/services/test_payment_capture.py::TestCapture::test_capture_succeeds_one_second_before_the_reservation_runs_out",
+      "tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_is_rejected_without_charging_when_reservation_runs_out_at_this_instant",
+      "tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_is_rejected_when_reservation_has_already_been_expired",
+      "tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_is_rejected_without_charging_when_order_is_already_paid",
+      "tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_is_rejected_without_charging_when_order_is_cancelled",
+      "tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_raises_order_not_found_when_order_is_unknown",
+      "tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_raises_invalid_request_without_charging_when_token_or_key_is_malformed[-key-1]",
+      "tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_raises_invalid_request_without_charging_when_token_or_key_is_malformed[tok_visa-]",
+      "tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_rolls_back_everything_when_gateway_call_fails",
+      "tests/services/test_payment_capture.py::TestIdempotency::test_capture_returns_recorded_payment_without_charging_again_when_key_is_repeated",
+      "tests/services/test_payment_capture.py::TestIdempotency::test_capture_raises_key_reused_without_charging_when_key_belongs_to_another_order",
+      "tests/services/test_payment_capture.py::TestIdempotency::test_retried_capture_after_lost_gateway_answer_charges_only_once"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

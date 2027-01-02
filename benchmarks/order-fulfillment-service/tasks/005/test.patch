@@ -1,0 +1,189 @@
+diff --git a/tests/api/test_payments_api.py b/tests/api/test_payments_api.py
+index 8123126..1087564 100644
+--- a/tests/api/test_payments_api.py
++++ b/tests/api/test_payments_api.py
+@@ -190,6 +190,16 @@ class TestRefund:
+         assert (response.status_code, response.json()["error"]) == (409, "refund_exceeds_refundable")
+         assert client.get("/payments/pay-000001").json()["refunds"] == []
+ 
++    def test_post_refund_of_the_whole_rest_marks_payment_refunded(self, client: TestClient) -> None:
++        refund(client, money("50.00"))
++
++        response = refund(client, money("155.75"), key="key-r2")
++
++        assert response.status_code == 201
++        body = response.json()
++        assert (body["status"], body["refunded"], body["refundable"]) == ("REFUNDED", money("205.75"), money("0.00"))
++        assert [r["amount"] for r in body["refunds"]] == [money("50.00"), money("155.75")]
++
+     def test_post_refund_refunds_exactly_the_amount_sent(self, client: TestClient) -> None:
+         response = refund(client, money("0.29"))
+ 
+diff --git a/tests/domain/payments/test_model.py b/tests/domain/payments/test_model.py
+index 38e5e9f..0fec25c 100644
+--- a/tests/domain/payments/test_model.py
++++ b/tests/domain/payments/test_model.py
+@@ -2,6 +2,8 @@ from dataclasses import replace
+ from datetime import UTC, datetime, timedelta
+ 
+ import pytest
++from hypothesis import given
++from hypothesis import strategies as st
+ 
+ from order_fulfillment.domain.common import CurrencyMismatchError, Money
+ from order_fulfillment.domain.orders import LinePart, Order, OrderLine, OrderStatus
+@@ -141,6 +143,23 @@ class TestRefund:
+         )
+         assert [second.refunded_for_line(n) for n in (1, 2, 3)] == [eur(9157), eur(1561), eur(6282)]
+ 
++    def test_refund_of_exactly_the_refundable_rest_marks_payment_refunded(self) -> None:
++        first, _ = captured_payment().refund("rfd-000001", eur(10000), RefundReason.GOODWILL, "key-refund-1", LATER)
++
++        rest, refund = first.refund("rfd-000002", eur(18661), RefundReason.ORDER_CANCELLED, "key-refund-2", LATEST)
++
++        assert refund.lines == refund_lines(10051, 1714, 6896)
++        assert (rest.status, rest.refunded_total, rest.refundable) == (PaymentStatus.REFUNDED, eur(28661), eur(0))
++        assert [rest.refunded_for_line(n) for n in (1, 2, 3)] == [eur(15438), eur(2632), eur(10591)]
++
++    def test_refund_of_the_whole_amount_at_once_marks_payment_refunded(self) -> None:
++        refunded, refund = captured_payment().refund(
++            "rfd-000001", eur(28661), RefundReason.ORDER_CANCELLED, "key-refund-1", LATER
++        )
++
++        assert refunded.status is PaymentStatus.REFUNDED
++        assert refund.lines == refund_lines(15438, 2632, 10591)
++
+     def test_refund_of_a_single_cent_goes_to_the_line_with_the_largest_share(self) -> None:
+         _, refund = captured_payment().refund("rfd-000001", eur(1), RefundReason.GOODWILL, "key-refund-1", LATER)
+ 
+@@ -169,6 +188,14 @@ class TestRefund:
+             18661,
+         )
+ 
++    def test_refund_raises_exceeds_refundable_when_payment_is_already_fully_refunded(self) -> None:
++        full, _ = captured_payment().refund("rfd-000001", eur(28661), RefundReason.GOODWILL, "key-refund-1", LATER)
++
++        with pytest.raises(RefundExceedsRefundableError) as raised:
++            full.refund("rfd-000002", eur(1), RefundReason.GOODWILL, "key-refund-2", LATEST)
++
++        assert raised.value.refundable_cents == 0
++
+     @pytest.mark.parametrize("cents", [0, -1, -500])
+     def test_refund_raises_invalid_request_when_amount_is_not_positive(self, cents: int) -> None:
+         with pytest.raises(InvalidPaymentRequestError):
+@@ -191,6 +218,47 @@ class TestRefund:
+         )
+ 
+ 
++line_amounts = st.lists(st.integers(min_value=0, max_value=50_000), min_size=1, max_size=6).filter(
++    lambda amounts: sum(amounts) > 0
++)
++
++
++def payment_with_lines(amounts: list[int]) -> Payment:
++    lines = tuple(PaymentLine(n, eur(cents)) for n, cents in enumerate(amounts, start=1))
++    return Payment("pay-1", "ord-1", PaymentStatus.CAPTURED, eur(sum(amounts)), lines, "key", NOW, NOW, "ch-1")
++
++
++@given(line_amounts, st.lists(st.integers(min_value=1, max_value=10_000), max_size=8))
++def test_refunds_never_give_back_more_on_a_line_than_was_paid_for_it(amounts: list[int], steps: list[int]) -> None:
++    payment = payment_with_lines(amounts)
++    for number, step in enumerate(steps):
++        amount = eur(min(step, payment.refundable.cents))
++        if amount.is_zero():
++            break
++        payment, refund = payment.refund(f"rfd-{number}", amount, RefundReason.GOODWILL, f"key-{number}", LATER)
++        assert sum(line.amount.cents for line in refund.lines) == amount.cents
++        assert all(not line.amount.is_negative() for line in refund.lines)
++
++    for line in payment.lines:
++        assert payment.refunded_for_line(line.line_no) <= line.amount
++    assert payment.refunded_total + payment.refundable == payment.amount
++
++
++@given(line_amounts, st.lists(st.integers(min_value=1, max_value=10_000), max_size=5))
++def test_refunding_the_rest_returns_exactly_what_was_paid_on_every_line(amounts: list[int], steps: list[int]) -> None:
++    payment = payment_with_lines(amounts)
++    for number, step in enumerate(steps):
++        amount = eur(min(step, payment.refundable.cents - 1))
++        if amount.cents <= 0:
++            break
++        payment, _ = payment.refund(f"rfd-{number}", amount, RefundReason.GOODWILL, f"key-{number}", LATER)
++
++    payment, _ = payment.refund("rfd-last", payment.refundable, RefundReason.ORDER_CANCELLED, "key-last", LATEST)
++
++    assert payment.status is PaymentStatus.REFUNDED
++    assert [payment.refunded_for_line(ln.line_no) for ln in payment.lines] == [ln.amount for ln in payment.lines]
++
++
+ class TestRefundLines:
+     def test_refund_lines_gives_back_exactly_the_given_amount_per_line(self) -> None:
+         payment, refund = captured_payment().refund_lines(
+diff --git a/tests/persistence/test_payment_repositories.py b/tests/persistence/test_payment_repositories.py
+index 5311622..9e391f5 100644
+--- a/tests/persistence/test_payment_repositories.py
++++ b/tests/persistence/test_payment_repositories.py
+@@ -141,6 +141,16 @@ def test_captured_for_order_ignores_declined_attempts(repository: PaymentReposit
+     assert repository.captured_for_order("ord-2") is None
+ 
+ 
++def test_captured_for_order_finds_payment_that_was_fully_refunded(repository: PaymentRepository) -> None:
++    payment = captured()
++    repository.add(payment)
++    refunded, refund = payment.refund("rfd-1", payment.amount, RefundReason.ORDER_CANCELLED, "key-r1", LATER)
++    repository.update(refunded, expected_version=1)
++    repository.add_refund("pay-1", refund)
++
++    assert repository.captured_for_order("ord-1") == refunded
++
++
+ def test_refund_by_idempotency_key_returns_payment_id_and_refund(repository: PaymentRepository) -> None:
+     payment = captured()
+     repository.add(payment)
+diff --git a/tests/services/test_payment_refunds.py b/tests/services/test_payment_refunds.py
+index bb63a39..647eda9 100644
+--- a/tests/services/test_payment_refunds.py
++++ b/tests/services/test_payment_refunds.py
+@@ -90,6 +90,23 @@ class TestRefund:
+             "lines": [{"line_no": 1, "amount_cents": 2165}, {"line_no": 2, "amount_cents": 335}],
+         }
+ 
++    def test_refund_of_the_rest_marks_payment_refunded(self, connection: sqlite3.Connection, clock: FixedClock) -> None:
++        shop = paid_shop(connection, clock)
++        shop.payments.refund("pay-000001", eur(5000), RefundReason.GOODWILL, "key-r1")
++
++        payment = shop.payments.refund("pay-000001", eur(15575), RefundReason.RETURNED_GOODS, "key-r2")
++
++        assert (payment.status, payment.refundable) == (PaymentStatus.REFUNDED, eur(0))
++        assert [payment.refunded_for_line(n) for n in (1, 2)] == [eur(17814), eur(2761)]
++
++    def test_refund_leaves_the_order_as_it_is(self, connection: sqlite3.Connection, clock: FixedClock) -> None:
++        shop = paid_shop(connection, clock)
++        order_before = shop.orders.get_order("ord-000001")
++
++        shop.payments.refund("pay-000001", eur(20575), RefundReason.GOODWILL, "key-r1")
++
++        assert shop.orders.get_order("ord-000001") == order_before
++
+ 
+ class TestRefundRejected:
+     def test_refund_is_rejected_and_changes_nothing_when_amount_exceeds_the_rest_by_one_cent(
+@@ -249,6 +266,18 @@ class TestRefundCancelledOrder:
+         assert count_rows(connection, "refunds") == 1
+         assert outbox_types(connection) == events_before
+ 
++    def test_refund_cancelled_order_does_nothing_when_payment_is_already_fully_refunded(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = paid_shop(connection, clock)
++        refunded = shop.payments.refund("pay-000001", eur(20575), RefundReason.GOODWILL, "key-r1")
++        shop.orders.cancel_order("ord-000001")
++        events_before = outbox_types(connection)
++
++        assert shop.payments.refund_cancelled_order("ord-000001") == refunded
++        assert outbox_types(connection) == events_before
++        assert list(shop.gateway.refunds) == ["key-r1"]
++
+     def test_refund_cancelled_order_does_nothing_when_order_was_never_paid(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

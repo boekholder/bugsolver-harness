@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/events/handlers.py b/src/order_fulfillment/events/handlers.py
+index 8ebfd5e..5f3fec0 100644
+--- a/src/order_fulfillment/events/handlers.py
++++ b/src/order_fulfillment/events/handlers.py
+@@ -18,7 +18,7 @@ def subscriptions(pricing: PricingService, orders: OrderService, payments: Payme
+         orders.cancel_for_expired_reservation(_text(event, "order_ref"))
+ 
+     def refund_cancelled_order(event: DomainEvent) -> None:
+-        payments.refund_cancelled_order(_text(event, "order_ref"))
++        payments.refund_cancelled_order(_text(event, "order_id"))
+ 
+     return [
+         Subscription(catalog_events.BUNDLE_CHANGED, "pricing.forget_cached_components", pricing.handle_event),

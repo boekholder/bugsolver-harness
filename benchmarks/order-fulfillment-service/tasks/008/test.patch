@@ -1,0 +1,268 @@
+diff --git a/tests/api/test_orders_api.py b/tests/api/test_orders_api.py
+index 5358f24..8d84e10 100644
+--- a/tests/api/test_orders_api.py
++++ b/tests/api/test_orders_api.py
+@@ -116,6 +116,22 @@ def test_post_orders_rounds_tax_of_half_a_cent_up(client: TestClient) -> None:
+     assert order["totals"]["tax"] == money("42.47")
+ 
+ 
++def test_post_orders_splits_order_discount_in_proportion_to_the_line_amounts(client: TestClient) -> None:
++    order = place(
++        client,
++        items=[{"sku": "CHAIR-OAK-L", "quantity": 1}, {"sku": "LAMP-BRASS", "quantity": 4}],
++        currency="EUR",
++        destination="DE-EAST",
++        coupon_code="SPRING",
++    )
++
++    assert [(line["discount"], line["net"], line["tax"], line["gross"]) for line in order["lines"]] == [
++        (money("4.99"), money("44.91"), money("8.53"), money("53.44")),
++        (money("5.16"), money("46.44"), money("3.25"), money("49.69")),
++    ]
++    assert (order["totals"]["discount"], order["totals"]["gross"]) == (money("10.15"), money("103.13"))
++
++
+ def test_post_orders_charges_the_price_of_the_list_with_the_lowest_priority_value(client: TestClient) -> None:
+     for code, priority, amount in (("PROMO", 2, "44.90"), ("OUTLET", 9, "39.90")):
+         body = {"code": code, "name": code.title(), "currency": "EUR", "priority": priority, "valid_from": PLACED_AT}
+diff --git a/tests/api/test_pricing_api.py b/tests/api/test_pricing_api.py
+index 8a44b6b..97efddb 100644
+--- a/tests/api/test_pricing_api.py
++++ b/tests/api/test_pricing_api.py
+@@ -308,6 +308,21 @@ class TestQuoteEndpoint:
+         assert (result["currency"], result["coupon_code"], result["order_discounts"]) == ("EUR", None, [])
+         assert result["priced_at"] == "2026-03-02T09:30:00Z"
+ 
++    def test_post_quote_applies_coupon_order_discount_and_splits_it_across_lines(self, priced: TestClient) -> None:
++        priced.post("/discounts", json=ORDER_RULE)
++
++        result = quote(
++            priced,
++            currency="EUR",
++            coupon_code="BIG-26",
++            items=[{"sku": "CHAIR-OAK-L", "quantity": 3}, {"sku": "LAMP-BRASS", "quantity": 1}],
++        )
++
++        assert result["coupon_code"] == "BIG-26"
++        assert result["order_discounts"] == [{"rule_code": "BIG", "amount": money("15.00")}]
++        assert [line["order_discount"] for line in result["lines"]] == [money("13.81"), money("1.19")]
++        assert result["totals"]["net"] == money("147.60")
++
+     @pytest.mark.parametrize(
+         ("body", "status", "error"),
+         [
+diff --git a/tests/domain/orders/test_model.py b/tests/domain/orders/test_model.py
+index 48c60ca..6cef6b3 100644
+--- a/tests/domain/orders/test_model.py
++++ b/tests/domain/orders/test_model.py
+@@ -137,6 +137,48 @@ class TestOrderInvariants:
+ 
+ 
+ class TestPlace:
++    def test_place_freezes_every_quote_line_with_its_discounts_and_tax(self) -> None:
++        spring = DiscountRule(
++            code="SPRING",
++            name="Spring",
++            scope=DiscountScope.ORDER,
++            kind=DiscountKind.PERCENTAGE,
++            period=Period(NOW - timedelta(days=30)),
++            percent_bp=1000,
++            coupon_code="SPRING",
++        )
++        quote = build_quote(
++            [
++                QuoteLineInput("CHAIR-OAK-L", 3, eur(4990), ("HOME", "FURNITURE", "CHAIRS"), 1900),
++                QuoteLineInput("LAMP-BRASS", 2, eur(1290), ("HOME", "LIGHT"), 700),
++            ],
++            [spring],
++            NOW,
++            "EUR",
++            "SPRING",
++        )
++
++        contents = {"CHAIR-OAK-L": {"CHAIR-OAK-L": 1}, "LAMP-BRASS": {"LAMP-BRASS": 1}}
++
++        order = Order.place("ord-000042", quote, contents, "res-000017", "DE-SOUTH", LATER)
++
++        assert order.lines == (
++            OrderLine(
++                1, "CHAIR-OAK-L", 3, eur(4990), eur(0), eur(1497), 1900, eur(2560), (LinePart("CHAIR-OAK-L", 3),)
++            ),
++            OrderLine(2, "LAMP-BRASS", 2, eur(1290), eur(0), eur(258), 700, eur(163), (LinePart("LAMP-BRASS", 2),)),
++        )
++        assert (order.id, order.status, order.currency, order.coupon_code, order.reservation_id) == (
++            "ord-000042",
++            S.PLACED,
++            "EUR",
++            "SPRING",
++            "res-000017",
++        )
++        assert order.destination == "DE-SOUTH"
++        assert (order.placed_at, order.updated_at, order.version, order.cancellation_reason) == (LATER, LATER, 1, None)
++        assert (order.net_total, order.tax_total, order.gross_total) == (eur(15795), eur(2723), eur(18518))
++
+     def test_place_freezes_bundle_contents_as_parts_scaled_by_the_ordered_quantity(self) -> None:
+         quote = build_quote([QuoteLineInput("SET-PAIR", 3, eur(9900), ("HOME",), 1900)], [], NOW, "EUR")
+         contents = {"SET-PAIR": {"LAMP-BRASS": 1, "CHAIR-OAK-L": 2}}
+diff --git a/tests/domain/pricing/test_quote.py b/tests/domain/pricing/test_quote.py
+index 000550a..455dd36 100644
+--- a/tests/domain/pricing/test_quote.py
++++ b/tests/domain/pricing/test_quote.py
+@@ -1,7 +1,10 @@
+ from datetime import UTC, datetime
++from fractions import Fraction
+ from typing import Any
+ 
+ import pytest
++from hypothesis import given
++from hypothesis import strategies as st
+ 
+ from order_fulfillment.domain.common import CurrencyMismatchError, Money
+ from order_fulfillment.domain.pricing import (
+@@ -13,6 +16,7 @@ from order_fulfillment.domain.pricing import (
+     QuoteLineInput,
+     TaxSummary,
+     build_quote,
++    tax_on,
+ )
+ 
+ NOW = datetime(2026, 3, 2, 9, 30, tzinfo=UTC)
+@@ -123,6 +127,14 @@ class TestDiscounts:
+         assert (oak.net, oak.tax) == (eur(12724), eur(2418))
+         assert (lamp.discount, lamp.net) == (eur(0), eur(1290))
+ 
++    def test_order_discount_is_computed_on_lines_after_line_discounts(self) -> None:
++        rules = [rule("OAK", DiscountScope.ITEM, 1500, "CHAIR-OAK-L"), rule("ALL", DiscountScope.ORDER, 1000)]
++
++        quote = build_quote([item("CHAIR-OAK-L", 3, 4990), item("LAMP-BRASS", 1, 1290, LIGHT)], rules, NOW, "EUR")
++
++        assert quote.order_discounts == (AppliedDiscount("ALL", eur(1401)),)
++        assert [line.order_discount for line in quote.lines] == [eur(1272), eur(129)]
++
+     def test_order_discount_shares_add_up_exactly_when_rounding_each_line_would_not(self) -> None:
+         rules = [rule("ALL", DiscountScope.ORDER, 1000)]
+         lines = [item("CHAIR-OAK-L", 1, 3335), item("CHAIR-ASH-M", 1, 3335), item("LAMP-BRASS", 1, 3335)]
+@@ -167,6 +179,15 @@ class TestDiscounts:
+         assert missed.order_discounts == ()
+         assert missed.lines[0].order_discount == eur(0)
+ 
++    def test_fully_discounted_line_gets_no_share_of_order_discount(self) -> None:
++        rules = [rule("FREE", DiscountScope.ITEM, 10_000, "GIFT"), rule("ALL", DiscountScope.ORDER, 1000)]
++
++        quote = build_quote([item("GIFT", 1, 990), item("CHAIR-OAK-L", 1, 4990)], rules, NOW, "EUR")
++
++        gift, chair = quote.lines
++        assert (gift.net, gift.order_discount, gift.tax) == (eur(0), eur(0), eur(0))
++        assert chair.order_discount == eur(499)
++
+     def test_coupon_discount_applies_only_when_coupon_is_given(self) -> None:
+         rules = [rule("WELCOME", DiscountScope.ORDER, 1000, coupon_code="HELLO-26")]
+ 
+@@ -196,3 +217,64 @@ class TestDiscounts:
+         assert (oak.net, oak.tax) == (eur(13920), eur(2645))
+         assert lamp.line_discounts == (AppliedDiscount("LAMP-OFF", eur(2580)),)
+         assert (lamp.net, lamp.tax) == (eur(0), eur(0))
++
++
++line_inputs = st.lists(
++    st.tuples(st.integers(1, 40), st.integers(0, 10**6), st.sampled_from([0, 700, 1900]), st.booleans()),
++    min_size=1,
++    max_size=8,
++)
++
++
++class TestInvariants:
++    @given(
++        specs=line_inputs,
++        line_bp=st.integers(1, 10_000),
++        order_bp=st.integers(1, 10_000),
++        order_fixed=st.integers(1, 10**6),
++    )
++    def test_quote_totals_are_consistent_and_order_shares_add_up(
++        self, specs: list[tuple[int, int, int, bool]], line_bp: int, order_bp: int, order_fixed: int
++    ) -> None:
++        inputs = [
++            item(f"SKU-{i}", quantity, unit, path=CHAIRS if in_chairs else LIGHT, rate_bp=rate)
++            for i, (quantity, unit, rate, in_chairs) in enumerate(specs)
++        ]
++        rules = [
++            rule("CHAIRS", DiscountScope.CATEGORY, line_bp, "CHAIRS"),
++            rule("ALL", DiscountScope.ORDER, order_bp),
++            DiscountRule(
++                code="TENNER",
++                name="Tenner",
++                scope=DiscountScope.ORDER,
++                kind=DiscountKind.FIXED_AMOUNT,
++                period=ALWAYS,
++                amount=eur(order_fixed),
++            ),
++        ]
++
++        quote = build_quote(inputs, rules, NOW, "EUR")
++
++        assert quote.subtotal - quote.discount_total == quote.net_total
++        assert quote.net_total + quote.tax_total == quote.gross_total
++        order_total = sum(discount.amount.cents for discount in quote.order_discounts)
++        assert sum(line.order_discount.cents for line in quote.lines) == order_total
++        for line in quote.lines:
++            assert line.net.cents >= 0
++            assert line.tax == tax_on(line.net, line.tax_rate_bp)
++        assert sum(s.tax.cents for s in quote.taxes()) == quote.tax_total.cents
++        assert sum(s.net.cents for s in quote.taxes()) == quote.net_total.cents
++
++    @given(specs=line_inputs, order_bp=st.integers(1, 10_000))
++    def test_order_discount_share_of_each_line_is_within_one_cent_of_its_exact_share(
++        self, specs: list[tuple[int, int, int, bool]], order_bp: int
++    ) -> None:
++        inputs = [item(f"SKU-{i}", quantity, unit) for i, (quantity, unit, _, _) in enumerate(specs)]
++
++        quote = build_quote(inputs, [rule("ALL", DiscountScope.ORDER, order_bp)], NOW, "EUR")
++
++        order_total = sum(discount.amount.cents for discount in quote.order_discounts)
++        weight_total = quote.subtotal.cents
++        for line in quote.lines:
++            exact = Fraction(order_total * line.subtotal.cents, weight_total) if weight_total else Fraction(0)
++            assert abs(line.order_discount.cents - exact) < 1
+diff --git a/tests/services/test_order_placement.py b/tests/services/test_order_placement.py
+index 0f59bf6..db0dae1 100644
+--- a/tests/services/test_order_placement.py
++++ b/tests/services/test_order_placement.py
+@@ -11,13 +11,13 @@ from order_fulfillment.domain.inventory import (
+     StockLevel,
+ )
+ from order_fulfillment.domain.orders import InvalidOrderRequestError, LinePart, OrderLine, OrderStatus
+-from order_fulfillment.domain.pricing import MissingExchangeRateError, UnknownCouponError
++from order_fulfillment.domain.pricing import DiscountScope, MissingExchangeRateError, UnknownCouponError
+ from order_fulfillment.domain.shipping import UnknownZoneError
+ from tests.conftest import START
+ from tests.services.catalog_support import parts
+ from tests.services.inventory_support import TTL, level, outbox_events, outbox_types
+ from tests.services.orders_support import RepeatingIdGenerator, count_rows, order_shop
+-from tests.services.pricing_support import eur
++from tests.services.pricing_support import discount, eur
+ 
+ 
+ class TestPlaceOrder:
+@@ -100,6 +100,22 @@ class TestPlaceOrder:
+             ],
+         }
+ 
++    def test_place_order_applies_coupon_and_stores_its_code(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = order_shop(connection, clock)
++        shop.pricing.define_discount(discount("SPRING", DiscountScope.ORDER, percent_bp=1000, coupon_code="SPRING"))
++
++        order = shop.orders.place_order([("CHAIR-OAK-L", 3), ("LAMP-BRASS", 2)], "EUR", "DE-EAST", coupon_code="SPRING")
++
++        assert order.coupon_code == "SPRING"
++        assert [(line.order_discount, line.tax) for line in order.lines] == [
++            (eur(1497), eur(2560)),
++            (eur(258), eur(163)),
++        ]
++        assert order.gross_total == eur(18518)
++        assert shop.orders.get_order(order.id) == order
++
+     def test_place_order_rounds_line_tax_of_half_a_cent_up(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

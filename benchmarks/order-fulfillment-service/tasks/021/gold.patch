@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/orders/model.py b/src/order_fulfillment/domain/orders/model.py
+index 388a57b..6700244 100644
+--- a/src/order_fulfillment/domain/orders/model.py
++++ b/src/order_fulfillment/domain/orders/model.py
+@@ -248,7 +248,7 @@ class Order:
+         for line in self.lines:
+             parts: list[LinePart] = []
+             for part in line.parts:
+-                taken = min(items.get(part.sku, 0), part.unshipped)
++                taken = min(remaining.get(part.sku, 0), part.unshipped)
+                 if taken:
+                     remaining[part.sku] -= taken
+                     part = replace(part, shipped=part.shipped + taken)

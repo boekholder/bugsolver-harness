@@ -1,0 +1,129 @@
+{
+  "task_id": "ofs-tax-rounding",
+  "ok": true,
+  "validated_at": "2027-01-02T15:20:53+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1384,
+      "failed": 3
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 3
+    },
+    "select-p2p": {
+      "passed": 28
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.domain.pricing.test_tax.TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1950-371]",
+    "tests.api.test_orders_api::test_post_orders_rounds_tax_of_half_a_cent_up",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_rounds_line_tax_of_half_a_cent_up"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_orders_api::test_post_orders_returns_placed_order_with_lines_totals_and_next_actions",
+    "tests.api.test_orders_api::test_post_orders_applies_coupon_to_the_totals",
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_get_price_converts_with_exchange_rate_put_before",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1050-factor0-200-200]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1150-factor1-219-218]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1049-factor2-199-199]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1051-factor3-200-200]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1150-factor4--219--218]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1050-factor5--200--200]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1-factor6-1-0]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1-factor7--1-0]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[2000-factor8-380-380]",
+    "tests.domain.common.test_money.TestMultiply::test_multiply_modes_differ_by_at_most_one_cent_and_only_on_ties",
+    "tests.domain.pricing.test_model.TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[50-52]",
+    "tests.domain.pricing.test_model.TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[250-262]",
+    "tests.domain.pricing.test_model.TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[450-472]",
+    "tests.domain.pricing.test_model.TestExchangeRate::test_convert_rounds_half_to_even_when_lower_neighbour_is_odd",
+    "tests.domain.pricing.test_model.TestExchangeRate::test_convert_is_within_half_a_cent_of_exact_value",
+    "tests.domain.pricing.test_quote.TestWithoutDiscounts::test_quote_prices_each_line_and_adds_tax_per_line",
+    "tests.domain.pricing.test_quote.TestWithoutDiscounts::test_taxes_sum_net_and_tax_per_rate_ordered_by_rate",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share",
+    "tests.domain.pricing.test_tax.TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1949-370]",
+    "tests.domain.pricing.test_tax.TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1953-371]",
+    "tests.domain.pricing.test_tax.TestTaxOn::test_tax_on_returns_zero_when_rate_is_zero",
+    "tests.domain.pricing.test_tax.TestTaxOn::test_tax_on_keeps_currency_of_net_amount",
+    "tests.domain.pricing.test_tax.TestTaxOn::test_tax_on_is_exact_value_rounded_half_up",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_freezes_quoted_prices_and_tax_into_a_placed_order"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "4240a8f355ed8b1af324ce844b2873326e7922a4c6d40100ceccfca7d3d87567",
+      "test_patch": "23abcb69c7c2b943a5fe29d558828ab8bb6d4947cfef9c1d5812faa6bd8c43a6",
+      "gold_patch": "a5c111a45088318a75dfb0b5b20c55921b48105d6c5ecf498efb5ea124b8cba5"
+    },
+    "fail_to_pass_tests": [
+      "tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1950-371]",
+      "tests/api/test_orders_api.py::test_post_orders_rounds_tax_of_half_a_cent_up",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_rounds_line_tax_of_half_a_cent_up"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_orders_api.py::test_post_orders_returns_placed_order_with_lines_totals_and_next_actions",
+      "tests/api/test_orders_api.py::test_post_orders_applies_coupon_to_the_totals",
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_get_price_converts_with_exchange_rate_put_before",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1050-factor0-200-200]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1150-factor1-219-218]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1049-factor2-199-199]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1051-factor3-200-200]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1150-factor4--219--218]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1050-factor5--200--200]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1-factor6-1-0]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1-factor7--1-0]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[2000-factor8-380-380]",
+      "tests/domain/common/test_money.py::TestMultiply::test_multiply_modes_differ_by_at_most_one_cent_and_only_on_ties",
+      "tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[50-52]",
+      "tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[250-262]",
+      "tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[450-472]",
+      "tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_rounds_half_to_even_when_lower_neighbour_is_odd",
+      "tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_is_within_half_a_cent_of_exact_value",
+      "tests/domain/pricing/test_quote.py::TestWithoutDiscounts::test_quote_prices_each_line_and_adds_tax_per_line",
+      "tests/domain/pricing/test_quote.py::TestWithoutDiscounts::test_taxes_sum_net_and_tax_per_rate_ordered_by_rate",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share",
+      "tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1949-370]",
+      "tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1953-371]",
+      "tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_returns_zero_when_rate_is_zero",
+      "tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_keeps_currency_of_net_amount",
+      "tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_is_exact_value_rounded_half_up",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_freezes_quoted_prices_and_tax_into_a_placed_order"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

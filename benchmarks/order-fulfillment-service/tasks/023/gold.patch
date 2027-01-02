@@ -1,0 +1,18 @@
+diff --git a/src/order_fulfillment/domain/pricing/discounts.py b/src/order_fulfillment/domain/pricing/discounts.py
+index 983ba56..85bebe5 100644
+--- a/src/order_fulfillment/domain/pricing/discounts.py
++++ b/src/order_fulfillment/domain/pricing/discounts.py
+@@ -186,9 +186,11 @@ def best_combination(applicable: Sequence[DiscountRule], base: Money, quantity:
+     nothing off are left out.
+     """
+     ordered = sorted(applicable, key=lambda rule: (rule.priority, rule.code))
+-    exclusive = [[rule] for rule in ordered if rule.exclusive]
++    candidates: list[list[DiscountRule]] = []
+     stack = [rule for rule in ordered if not rule.exclusive]
+-    candidates: list[list[DiscountRule]] = exclusive or ([stack] if stack else [])
++    if stack:
++        candidates.append(stack)
++    candidates.extend([rule] for rule in ordered if rule.exclusive)
+ 
+     best: list[AppliedDiscount] = []
+     best_total = -1

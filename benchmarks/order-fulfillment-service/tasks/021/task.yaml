@@ -1,0 +1,185 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-shared-variant-refund
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Cancelling a partly shipped order refunds too little when a variant is in two lines.
+  category: calculation
+  tags:
+    - orders
+    - wrong_variable
+    - outbox_event
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: low
+    overall: high
+  symptom_trap: false
+
+problem:
+  error_desc: An order may contain the same variant twice, once as an item of its own and once inside a bundle. Units of a
+    parcel count for the lines in line order, so one shipped unit belongs to the first line that contains the variant. When
+    such a partly shipped order is cancelled, the customer must get back the value of every unit that was not shipped. The
+    refund is too low.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 1}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /products` `{"code": "LAMP", "name": "Lamp", "category_code": "FURNITURE", "attribute_names": []}`'
+    - 'And `POST /products/LAMP/variants` `{"sku": "LAMP-BRASS", "attributes": {}, "weight_grams": 1800, "dimensions": {"length_mm":
+      300, "width_mm": 300, "height_mm": 600}}`'
+    - 'And `PUT /price-lists/STANDARD/prices/LAMP-BRASS` `{"unit_price": {"amount": "30.00", "currency": "EUR"}}`'
+    - 'And `PUT /warehouses/WH-NORTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+    - 'And `PUT /shipping/tariff` `{"brackets": [{"max_grams": 10000, "price": {"amount": "5.90", "currency": "EUR"}}, {"max_grams":
+      100000, "price": {"amount": "39.00", "currency": "EUR"}}]}`'
+    - 'And `POST /warehouses` `{"code": "WH-SOUTH", "name": "South", "priority": 2}`'
+    - 'And `POST /warehouses/WH-SOUTH/stock` `{"sku": "CHAIR-OAK", "quantity": 1}`'
+    - 'And `POST /warehouses/WH-SOUTH/stock` `{"sku": "LAMP-BRASS", "quantity": 1}`'
+    - 'And `PUT /warehouses/WH-SOUTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+    - 'And `POST /bundles` `{"sku": "SET-READING", "name": "Reading corner", "category_code": "FURNITURE", "components": [{"sku":
+      "CHAIR-OAK", "quantity": 1}, {"sku": "LAMP-BRASS", "quantity": 1}]}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 1}, {"sku": "SET-READING", "quantity": 1}], "currency":
+      "EUR", "destination": "DE-EAST"}` → line 1 gross 59.38 EUR, line 2 gross 95.08 EUR'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_visa"}`, header `Idempotency-Key: pay-key-1`'
+    - 'And `POST /orders/ord-000001/shipments` `{"warehouse_code": "WH-NORTH"}` → parcel with 1 CHAIR-OAK'
+    - And `POST /orders/ord-000001/cancel`
+    - And `POST /admin/outbox/dispatch`
+    - When `GET /payments/pay-000001`
+  actual_behavior: '`200`, `PARTIALLY_REFUNDED`, `refunded` 47.54, `refundable` 106.92 EUR; one refund `ORDER_CANCELLED` of
+    47.54 with lines 1: 0.00 and 2: 47.54.'
+  expected_behavior: '`200`, `PARTIALLY_REFUNDED`, `refunded` 95.08, `refundable` 59.38 EUR; one refund `ORDER_CANCELLED`
+    of 95.08 with lines 1: 0.00 and 2: 95.08 (line 1 was shipped, nothing of line 2 was).'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: When a parcel is recorded on an order, every line takes its units from the whole parcel instead of from what
+    earlier lines left, so one unit counts for several lines and the unshipped value of later lines, and with it the refund
+    on cancellation, is too low.
+  root_cause:
+    type: wrong_reference
+    description: Recording a shipment takes the units from the parcel items instead of the units not yet assigned.
+  locations:
+    - file: src/order_fulfillment/domain/orders/model.py
+      symbol: Order.record_shipment
+      from_line: 251
+      to_line: 251
+  related_components:
+    - src/order_fulfillment/api/payments.py
+    - src/order_fulfillment/services/payments.py
+    - src/order_fulfillment/domain/payments
+    - src/order_fulfillment/events
+    - src/order_fulfillment/api/shipments.py
+    - src/order_fulfillment/services/shipments.py
+    - src/order_fulfillment/services/orders.py
+  expected_files:
+    - src/order_fulfillment/domain/orders/model.py
+    - tests/api/test_shipping_api.py
+    - tests/domain/orders/test_model.py
+    - tests/events/test_handlers.py
+    - tests/services/test_shipments.py
+  expected_symbols:
+    - Order.record_shipment
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_moves_the_order_to_partially_shipped_and_shows_shipped_parts
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_deliver_marks_parcel_delivered_and_the_order_once_every_parcel_is_in
+    - tests/domain/orders/test_model.py::TestShipmentRecording::test_record_shipment_fills_lines_sharing_a_variant_in_line_order
+    - tests/domain/orders/test_model.py::TestShipmentRecording::test_record_shipment_continues_after_the_units_shipped_before
+    - tests/domain/orders/test_model.py::TestShipmentRecording::test_record_shipment_raises_exceeds_order_when_more_units_are_shipped_than_outstanding
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_gives_the_leftover_cent_to_the_larger_remainder
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_only_the_unshipped_goods
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_at_most_what_is_left_on_each_line
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancellation_of_a_partially_shipped_order_delivered_twice_refunds_only_once
+    - tests/services/test_shipments.py::TestShip::test_ship_records_the_units_on_the_order_lines_and_leaves_order_partially_shipped
+    - tests/services/test_shipments.py::TestShip::test_ship_writes_order_reservation_and_shipment_events_in_that_order
+    - tests/services/test_shipments.py::TestShip::test_ship_of_the_last_warehouse_completes_order_and_reservation
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_records_the_arrival_and_writes_delivered_event
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_partially_shipped_order_while_units_are_still_in_the_warehouse
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_shipped_order_while_another_parcel_is_still_on_its_way
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_of_the_last_parcel_marks_the_order_delivered
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_a_cancelled_order_cancelled
+    - tests/services/test_shipments.py::TestCancelPartiallyShippedOrder::test_cancel_gives_back_only_the_stock_that_has_not_been_shipped
+    - tests/services/test_shipments.py::TestCancelPartiallyShippedOrder::test_cancel_is_rejected_once_every_warehouse_has_shipped
+    - tests/services/test_shipments.py::TestShipmentsForOrder::test_shipments_for_order_lists_parcels_in_dispatch_order
+  pass_to_pass_tests:
+    - tests/domain/orders/test_model.py::TestShipmentRecording::test_record_shipment_keeps_prices_and_everything_but_the_shipped_counts
+    - tests/domain/orders/test_model.py::TestShipmentRecording::test_record_shipment_raises_exceeds_order_when_variant_is_not_part_of_the_order
+    - tests/domain/orders/test_model.py::TestShipmentRecording::test_record_shipment_is_rejected_when_order_has_shipped_everything_already
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_is_the_whole_gross_amount_before_anything_shipped
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_counts_every_unit_of_a_bundle_line_the_same
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_leaves_the_tied_cent_with_the_shipped_units_when_gross_splits_between_two_cents
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_is_zero_once_every_unit_of_a_line_has_shipped
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_shipped_and_unshipped_value_add_up_to_the_gross_amount
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancellation_delivered_twice_refunds_only_once
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_partially_refunded_order_gets_only_the_rest_back_when_cancelled
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancelling_an_unpaid_order_refunds_nothing
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_the_whole_payment
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_only_what_was_not_refunded_before
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_refunds_only_once_when_cancellation_is_handled_twice
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_payment_is_already_fully_refunded
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_order_was_never_paid
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_the_only_attempt_was_declined
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_one_parcel_per_warehouse_in_code_order
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_parcels_for_an_order_that_is_not_paid_yet
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_leaves_out_warehouses_that_have_shipped
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_is_empty_once_the_order_is_cancelled
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_raises_not_found_when_order_is_unknown
+    - tests/services/test_shipments.py::TestShip::test_ship_dispatches_the_warehouses_reserved_units_as_one_planned_parcel
+    - tests/services/test_shipments.py::TestShip::test_ship_takes_the_units_out_of_the_warehouse_and_fulfills_its_reservation_lines
+    - tests/services/test_shipments.py::TestShip::test_ship_raises_nothing_to_ship_and_changes_nothing_when_warehouse_has_shipped_already
+    - tests/services/test_shipments.py::TestShip::test_ship_raises_nothing_to_ship_when_warehouse_holds_nothing_for_the_order
+    - tests/services/test_shipments.py::TestShip::test_ship_raises_nothing_to_ship_when_order_was_cancelled
+    - tests/services/test_shipments.py::TestShip::test_ship_is_rejected_and_changes_nothing_when_order_is_not_paid
+    - tests/services/test_shipments.py::TestShip::test_ship_rolls_back_order_and_stock_when_the_parcel_is_too_heavy
+    - tests/services/test_shipments.py::TestShip::test_ship_after_the_warehouse_cutoff_promises_delivery_from_the_next_business_day
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/orders/model.py
+    - tests/api/test_shipping_api.py
+    - tests/domain/orders/test_model.py
+    - tests/events/test_handlers.py
+    - tests/services/test_shipments.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

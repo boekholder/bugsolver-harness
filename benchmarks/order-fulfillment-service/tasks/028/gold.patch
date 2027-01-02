@@ -1,0 +1,20 @@
+diff --git a/src/order_fulfillment/domain/inventory/allocation.py b/src/order_fulfillment/domain/inventory/allocation.py
+index b07d164..6b2d8e2 100644
+--- a/src/order_fulfillment/domain/inventory/allocation.py
++++ b/src/order_fulfillment/domain/inventory/allocation.py
+@@ -36,11 +36,11 @@ def allocate(requested: Mapping[str, int], candidates: Sequence[WarehouseStock])
+             raise InsufficientStockError(sku, requested[sku], total)
+ 
+     remaining = dict(requested)
+-    ranked = sorted(candidates, key=lambda c: (-_coverage(c, requested), c.priority, c.warehouse_code))
++    pool = list(candidates)
+     lines: list[ReservationLine] = []
+-    for best in ranked:
+-        if not any(quantity > 0 for quantity in remaining.values()):
+-            break
++    while any(quantity > 0 for quantity in remaining.values()):
++        best = min(pool, key=lambda c: (-_coverage(c, remaining), c.priority, c.warehouse_code))
++        pool.remove(best)
+         for sku in sorted(remaining):
+             taken = min(remaining[sku], best.supply(sku))
+             if taken > 0:

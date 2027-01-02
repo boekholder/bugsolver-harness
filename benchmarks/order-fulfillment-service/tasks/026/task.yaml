@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-cancel-refund-never-arrives
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A cancelled paid order is never refunded.
+  category: event_integration
+  tags:
+    - events
+    - wrong_payload_key
+    - outbox_event
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: low
+    overall: high
+  symptom_trap: false
+
+problem:
+  error_desc: 'Cancelling a paid order refunds the payment once the outbox is dispatched. The refund never happens: the payment
+    stays captured, and every dispatch reports the cancellation as retrying until it is given up.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination": "DE-EAST"}`'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_visa"}`, header `Idempotency-Key: pay-key-1`'
+    - And `POST /orders/ord-000001/cancel`
+    - And `POST /admin/outbox/dispatch`
+    - When `GET /payments/pay-000001`
+  actual_behavior: '`200`, `CAPTURED`, `refunded` 0.00, `refundable` 118.76 EUR, `refunds` `[]`. The dispatch before answered
+    `{"dispatched": 9, "retrying": 1, "dead": 0, "deferred": 0}`.'
+  expected_behavior: '`200`, `REFUNDED`, `refunded` 118.76, `refundable` 0.00 EUR, one refund `ORDER_CANCELLED` of 118.76.
+    The dispatch answers `{"dispatched": 11, "retrying": 0, "dead": 0, "deferred": 0}`.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The reaction to orders.order_cancelled reads the order id under the payload key order_ref, which the event
+    does not have, so the refund of a cancelled paid order fails on every attempt.
+  root_cause:
+    type: wrong_reference
+    description: The handler reads the payload key order_ref instead of order_id.
+  locations:
+    - file: src/order_fulfillment/events/handlers.py
+      symbol: subscriptions
+      from_line: 21
+      to_line: 21
+  related_components:
+    - src/order_fulfillment/api/payments.py
+    - src/order_fulfillment/services/payments.py
+    - src/order_fulfillment/domain/payments
+    - src/order_fulfillment/events/dispatcher.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/domain/orders
+    - src/order_fulfillment/api/outbox.py
+  expected_files:
+    - src/order_fulfillment/events/handlers.py
+    - tests/api/test_outbox_api.py
+    - tests/events/test_handlers.py
+  expected_symbols:
+    - subscriptions
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_outbox_api.py::test_post_dispatch_refunds_a_cancelled_paid_order_and_reports_what_it_did
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancellation_delivered_twice_refunds_only_once
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_partially_refunded_order_gets_only_the_rest_back_when_cancelled
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancelling_an_unpaid_order_refunds_nothing
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_only_the_unshipped_goods
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancelling_a_partially_shipped_order_refunds_at_most_what_is_left_on_each_line
+    - tests/events/test_handlers.py::TestPartiallyShippedOrderRefund::test_cancellation_of_a_partially_shipped_order_delivered_twice_refunds_only_once
+    - tests/events/test_handlers.py::TestExpiredReservation::test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is
+  pass_to_pass_tests:
+    - tests/api/test_outbox_api.py::test_post_dispatch_reports_nothing_when_outbox_is_empty
+    - tests/api/test_outbox_api.py::test_get_dead_lists_entries_that_failed_for_good
+    - tests/api/test_outbox_api.py::test_post_requeue_makes_dead_entry_due_again
+    - tests/api/test_outbox_api.py::test_post_requeue_returns_404_when_entry_is_unknown
+    - tests/api/test_outbox_api.py::test_post_requeue_returns_409_when_entry_is_not_dead
+    - tests/events/test_handlers.py::test_subscriptions_name_each_reaction_once_in_the_order_they_run
+    - tests/events/test_handlers.py::TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched
+    - tests/events/test_handlers.py::TestExpiredReservation::test_paid_order_is_not_cancelled_however_long_shipping_takes
+    - tests/events/test_handlers.py::TestPriceCache::test_price_change_by_another_instance_reaches_the_cache_once_events_are_dispatched
+    - tests/events/test_handlers.py::TestPriceCache::test_bundle_change_reaches_the_cache_once_events_are_dispatched
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_releases_reservation_and_writes_released_then_cancelled_event
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_records_the_given_reason_for_a_paid_order
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_changes_nothing_when_order_is_already_cancelled
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_keeps_stock_reserved_when_order_has_already_shipped
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_raises_not_found_when_order_does_not_exist
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_the_whole_payment
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_gives_back_only_what_was_not_refunded_before
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_refunds_only_once_when_cancellation_is_handled_twice
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_payment_is_already_fully_refunded
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_order_was_never_paid
+    - tests/services/test_payment_refunds.py::TestRefundCancelledOrder::test_refund_cancelled_order_does_nothing_when_the_only_attempt_was_declined
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/events/handlers.py
+    - tests/api/test_outbox_api.py
+    - tests/events/test_handlers.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

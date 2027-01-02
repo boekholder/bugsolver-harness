@@ -1,0 +1,64 @@
+diff --git a/tests/events/test_handlers.py b/tests/events/test_handlers.py
+index 5dc9da9..9c20ccc 100644
+--- a/tests/events/test_handlers.py
++++ b/tests/events/test_handlers.py
+@@ -12,6 +12,7 @@ from order_fulfillment.events.dispatcher import DispatchReport
+ from order_fulfillment.events.handlers import subscriptions
+ from order_fulfillment.persistence.outbox import OutboxRepository
+ from order_fulfillment.services.inventory import DEFAULT_RESERVATION_TTL
++from order_fulfillment.services.pricing import PricingService
+ from tests.conftest import START
+ from tests.services.catalog_support import parts
+ from tests.services.inventory_support import outbox_events
+@@ -207,6 +208,18 @@ class TestExpiredReservation:
+ 
+ 
+ class TestPriceCache:
++    def test_price_change_by_another_instance_reaches_the_cache_once_events_are_dispatched(
++        self, services: Services, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        other = PricingService(connection, clock, services.catalog)
++        services.pricing.price_of("CHAIR-OAK-L", "EUR")
++        other.set_price("BASE", "CHAIR-OAK-L", eur(5190))
++        stale = services.pricing.price_of("CHAIR-OAK-L", "EUR")
++
++        services.dispatcher.dispatch()
++
++        assert (stale, services.pricing.price_of("CHAIR-OAK-L", "EUR")) == (eur(4990), eur(5190))
++
+     def test_bundle_change_reaches_the_cache_once_events_are_dispatched(self, services: Services) -> None:
+         services.pricing.price_of("SET-PAIR", "EUR")
+         services.catalog.change_bundle_components("SET-PAIR", parts(CHAIR_OAK_L=1, LAMP_BRASS=1))
+diff --git a/tests/services/test_pricing_cache.py b/tests/services/test_pricing_cache.py
+index 17a578d..87b3bf5 100644
+--- a/tests/services/test_pricing_cache.py
++++ b/tests/services/test_pricing_cache.py
+@@ -3,6 +3,7 @@ from datetime import timedelta
+ 
+ from order_fulfillment.domain.common import DomainEvent, FixedClock
+ from order_fulfillment.services.price_cache import CacheStats
++from order_fulfillment.services.pricing import PricingService
+ from tests.conftest import START
+ from tests.services.catalog_support import parts
+ from tests.services.inventory_support import outbox_events
+@@ -82,6 +83,20 @@ class TestInvalidation:
+         assert pricing.price_of("LAMP-BRASS", "EUR") == eur(1290)
+         assert pricing.cache_stats == CacheStats(hits=1, misses=3)
+ 
++    def test_price_change_by_another_instance_is_visible_after_its_event_is_handled(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = priced_shop(connection, clock)
++        other = PricingService(connection, clock, shop.catalog)
++        shop.pricing.price_of("CHAIR-OAK-L", "EUR")
++
++        other.set_price("BASE", "CHAIR-OAK-L", eur(5190))
++        stale = shop.pricing.price_of("CHAIR-OAK-L", "EUR")
++        shop.pricing.handle_event(last_event(connection, "pricing.price_changed"))
++        fresh = shop.pricing.price_of("CHAIR-OAK-L", "EUR")
++
++        assert (stale, fresh) == (eur(4990), eur(5190))
++
+     def test_bundle_change_is_visible_after_its_event_is_handled(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/services/orders.py b/src/order_fulfillment/services/orders.py
+index ed9fb31..32bee4c 100644
+--- a/src/order_fulfillment/services/orders.py
++++ b/src/order_fulfillment/services/orders.py
+@@ -157,7 +157,7 @@ class OrderService:
+         current = self.get_order(order_id)
+         cancelled = current.cancel(reason, self._clock.now())
+         reservation = self._inventory.get_reservation(current.reservation_id)
+-        if reservation.status is ReservationStatus.ACTIVE:
++        if reservation.holds_stock:
+             self._inventory.release_within_transaction(reservation.id)
+         self._store(current, cancelled, OrderAction.CANCEL)
+         return cancelled

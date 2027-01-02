@@ -1,0 +1,139 @@
+{
+  "task_id": "ofs-discount-hundred-percent",
+  "ok": true,
+  "validated_at": "2027-01-02T15:19:30+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1382,
+      "failed": 5
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 5
+    },
+    "select-p2p": {
+      "passed": 31
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_accepts_one_hundred_percent",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_rules_that_take_nothing_off_are_left_out",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_best_combination_never_exceeds_base_and_beats_every_single_candidate",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount",
+    "tests.api.test_pricing_api.TestDiscountEndpoints::test_post_discount_accepts_one_hundred_percent"
+  ],
+  "pass_to_pass_ids": [
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides0]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides1]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides2]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides3]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides4]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides5]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides6]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides7]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides8]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides9]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides10]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides11]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides12]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides13]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides14]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides0]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides1]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides2]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides3]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides4]",
+    "tests.domain.pricing.test_discounts.TestValidation::test_order_rule_accepts_a_minimum_subtotal_of_a_single_cent",
+    "tests.domain.pricing.test_discounts.TestValidation::test_currency_comes_from_amount_or_minimum_subtotal_and_is_none_for_plain_percentages",
+    "tests.domain.pricing.test_discounts.TestDiscountOn::test_percentage_discount_rounds_half_up[1264-126]",
+    "tests.domain.pricing.test_discounts.TestDiscountOn::test_percentage_discount_rounds_half_up[1265-127]",
+    "tests.domain.pricing.test_discounts.TestDiscountOn::test_percentage_discount_rounds_half_up[1266-127]",
+    "tests.services.test_pricing_service.TestDiscounts::test_define_discount_persists_rule_and_get_discount_returns_it",
+    "tests.services.test_pricing_service.TestDiscounts::test_define_discount_raises_duplicate_discount_when_code_exists",
+    "tests.services.test_pricing_service.TestDiscounts::test_define_discount_raises_duplicate_coupon_when_coupon_is_used_by_another_rule",
+    "tests.api.test_pricing_api.TestDiscountEndpoints::test_post_discount_returns_201_and_get_returns_all_fields",
+    "tests.api.test_pricing_api.TestDiscountEndpoints::test_post_discount_keeps_target_percentage_minimum_quantity_and_end_of_an_item_rule",
+    "tests.api.test_pricing_api.TestDiscountEndpoints::test_post_discount_returns_422_with_domain_code_when_rule_is_inconsistent"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "99ff26301391351511ac2eff743c21c31be24270dd786b69ff9cf39165489fd3",
+      "test_patch": "bd66161b2130c975337ff30e3c0eecdd179f452450b4e6ccf6d678f2aa32c868",
+      "gold_patch": "a9506020bd93e62d2aaad151c030d73a825e9634461ec4abefacfd05cb10db02"
+    },
+    "fail_to_pass_tests": [
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_accepts_one_hundred_percent",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_rules_that_take_nothing_off_are_left_out",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_best_combination_never_exceeds_base_and_beats_every_single_candidate",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount",
+      "tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_accepts_one_hundred_percent"
+    ],
+    "pass_to_pass_tests": [
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides0]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides1]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides2]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides3]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides4]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides5]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides6]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides7]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides8]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides9]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides10]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides11]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides12]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides13]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides14]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides0]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides1]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides2]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides3]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides4]",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_order_rule_accepts_a_minimum_subtotal_of_a_single_cent",
+      "tests/domain/pricing/test_discounts.py::TestValidation::test_currency_comes_from_amount_or_minimum_subtotal_and_is_none_for_plain_percentages",
+      "tests/domain/pricing/test_discounts.py::TestDiscountOn::test_percentage_discount_rounds_half_up[1264-126]",
+      "tests/domain/pricing/test_discounts.py::TestDiscountOn::test_percentage_discount_rounds_half_up[1265-127]",
+      "tests/domain/pricing/test_discounts.py::TestDiscountOn::test_percentage_discount_rounds_half_up[1266-127]",
+      "tests/services/test_pricing_service.py::TestDiscounts::test_define_discount_persists_rule_and_get_discount_returns_it",
+      "tests/services/test_pricing_service.py::TestDiscounts::test_define_discount_raises_duplicate_discount_when_code_exists",
+      "tests/services/test_pricing_service.py::TestDiscounts::test_define_discount_raises_duplicate_coupon_when_coupon_is_used_by_another_rule",
+      "tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_returns_201_and_get_returns_all_fields",
+      "tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_keeps_target_percentage_minimum_quantity_and_end_of_an_item_rule",
+      "tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_returns_422_with_domain_code_when_rule_is_inconsistent"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

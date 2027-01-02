@@ -1,0 +1,127 @@
+diff --git a/src/order_fulfillment/domain/pricing/resolution.py b/src/order_fulfillment/domain/pricing/resolution.py
+index 1f89340..50d6e32 100644
+--- a/src/order_fulfillment/domain/pricing/resolution.py
++++ b/src/order_fulfillment/domain/pricing/resolution.py
+@@ -27,7 +27,7 @@ class PriceSource(Protocol):
+ def select_list_price(candidates: Sequence[ListPrice], currency: str, at: datetime) -> ListPrice | None:
+     """The price from the list in force with the lowest priority value, then the lowest code."""
+     matching = [c for c in candidates if c.unit_price.currency == currency and c.period.contains(at)]
+-    return min(matching, key=lambda c: (c.priority, c.price_list_code), default=None)
++    return max(matching, key=lambda c: (c.priority, c.price_list_code), default=None)
+ 
+ 
+ class PriceResolver:
+diff --git a/tests/api/test_orders_api.py b/tests/api/test_orders_api.py
+index 8d84e10..ee6689d 100644
+--- a/tests/api/test_orders_api.py
++++ b/tests/api/test_orders_api.py
+@@ -132,24 +132,6 @@ def test_post_orders_splits_order_discount_in_proportion_to_the_line_amounts(cli
+     assert (order["totals"]["discount"], order["totals"]["gross"]) == (money("10.15"), money("103.13"))
+ 
+ 
+-def test_post_orders_charges_the_price_of_the_list_with_the_lowest_priority_value(client: TestClient) -> None:
+-    for code, priority, amount in (("PROMO", 2, "44.90"), ("OUTLET", 9, "39.90")):
+-        body = {"code": code, "name": code.title(), "currency": "EUR", "priority": priority, "valid_from": PLACED_AT}
+-        assert client.post("/price-lists", json=body).status_code == 201
+-        price = {"unit_price": money(amount)}
+-        assert client.put(f"/price-lists/{code}/prices/CHAIR-OAK-L", json=price).status_code == 200
+-
+-    order = place(client, items=[{"sku": "CHAIR-OAK-L", "quantity": 2}], currency="EUR", destination="DE-EAST")
+-
+-    line = order["lines"][0]
+-    assert (line["unit_price"], line["net"], line["tax"], line["gross"]) == (
+-        money("44.90"),
+-        money("89.80"),
+-        money("17.06"),
+-        money("106.86"),
+-    )
+-
+-
+ def test_post_orders_can_use_stock_of_a_reservation_that_has_expired(client: TestClient, clock: FixedClock) -> None:
+     place(client, items=[{"sku": "CHAIR-ASH-M", "quantity": 6}], currency="EUR", destination="DE-EAST")
+     clock.advance(timedelta(minutes=20))
+diff --git a/tests/domain/pricing/test_resolution.py b/tests/domain/pricing/test_resolution.py
+index 95937be..655eca4 100644
+--- a/tests/domain/pricing/test_resolution.py
++++ b/tests/domain/pricing/test_resolution.py
+@@ -67,16 +67,6 @@ BUNDLES = {
+ 
+ 
+ class TestSelectListPrice:
+-    def test_select_list_price_prefers_lower_priority_value(self) -> None:
+-        candidates = [listed("BASE", 5, eur(4990)), listed("SALE", 2, eur(4490)), listed("VIP", 3, eur(3990))]
+-
+-        assert select_list_price(candidates, "EUR", NOW) == listed("SALE", 2, eur(4490))
+-
+-    def test_select_list_price_prefers_lower_code_when_priorities_are_equal(self) -> None:
+-        candidates = [listed("WINTER", 2, eur(4490)), listed("SPRING", 2, eur(4690))]
+-
+-        assert select_list_price(candidates, "EUR", NOW) == listed("SPRING", 2, eur(4690))
+-
+     def test_select_list_price_ignores_lists_in_other_currencies(self) -> None:
+         candidates = [listed("US", 1, usd(5290)), listed("BASE", 5, eur(4990))]
+ 
+diff --git a/tests/services/test_pricing_cache.py b/tests/services/test_pricing_cache.py
+index 87b3bf5..da76680 100644
+--- a/tests/services/test_pricing_cache.py
++++ b/tests/services/test_pricing_cache.py
+@@ -1,10 +1,8 @@
+ import sqlite3
+-from datetime import timedelta
+ 
+ from order_fulfillment.domain.common import DomainEvent, FixedClock
+ from order_fulfillment.services.price_cache import CacheStats
+ from order_fulfillment.services.pricing import PricingService
+-from tests.conftest import START
+ from tests.services.catalog_support import parts
+ from tests.services.inventory_support import outbox_events
+ from tests.services.pricing_support import eur, priced_shop
+@@ -50,24 +48,6 @@ class TestCacheHits:
+ 
+         assert pricing.cache_stats == CacheStats(hits=1, misses=2)
+ 
+-    def test_cached_prices_still_follow_list_periods_as_time_passes(
+-        self, connection: sqlite3.Connection, clock: FixedClock
+-    ) -> None:
+-        pricing = priced_shop(connection, clock).pricing
+-        pricing.create_price_list(
+-            "FLASH", "Flash sale", "EUR", 1, START + timedelta(hours=1), START + timedelta(hours=2)
+-        )
+-        pricing.set_price("FLASH", "CHAIR-OAK-L", eur(3990))
+-
+-        before = pricing.price_of("CHAIR-OAK-L", "EUR")
+-        clock.advance(timedelta(hours=1))
+-        during = pricing.price_of("CHAIR-OAK-L", "EUR")
+-        clock.advance(timedelta(hours=1))
+-        after = pricing.price_of("CHAIR-OAK-L", "EUR")
+-
+-        assert (before, during, after) == (eur(4990), eur(3990), eur(4990))
+-        assert pricing.cache_stats == CacheStats(hits=2, misses=1)
+-
+ 
+ class TestInvalidation:
+     def test_set_price_makes_new_price_visible_at_once_and_keeps_other_items_cached(
+diff --git a/tests/services/test_pricing_service.py b/tests/services/test_pricing_service.py
+index 462748b..0ea953b 100644
+--- a/tests/services/test_pricing_service.py
++++ b/tests/services/test_pricing_service.py
+@@ -156,19 +156,6 @@ class TestSetPrice:
+ 
+ 
+ class TestPriceOf:
+-    def test_price_of_uses_preferred_list_while_it_is_in_force_and_base_list_afterwards(
+-        self, connection: sqlite3.Connection, clock: FixedClock
+-    ) -> None:
+-        pricing = priced_shop(connection, clock).pricing
+-        pricing.create_price_list("SPRING", "Spring sale", "EUR", 2, START, START + timedelta(days=7))
+-        pricing.set_price("SPRING", "CHAIR-OAK-L", eur(4490))
+-
+-        during = pricing.price_of("CHAIR-OAK-L", "EUR")
+-        clock.advance(timedelta(days=7))
+-        after = pricing.price_of("CHAIR-OAK-L", "EUR")
+-
+-        assert (during, after) == (eur(4490), eur(4990))
+-
+     def test_price_of_ignores_list_that_starts_in_the_future(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

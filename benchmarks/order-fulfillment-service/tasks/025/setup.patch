@@ -1,0 +1,56 @@
+diff --git a/src/order_fulfillment/events/handlers.py b/src/order_fulfillment/events/handlers.py
+index 5f3fec0..3305e74 100644
+--- a/src/order_fulfillment/events/handlers.py
++++ b/src/order_fulfillment/events/handlers.py
+@@ -21,7 +21,7 @@ def subscriptions(pricing: PricingService, orders: OrderService, payments: Payme
+         payments.refund_cancelled_order(_text(event, "order_id"))
+ 
+     return [
+-        Subscription(catalog_events.BUNDLE_CHANGED, "pricing.forget_cached_components", pricing.handle_event),
++        Subscription(catalog_events.BUNDLE_DEFINED, "pricing.forget_cached_components", pricing.handle_event),
+         Subscription(pricing_events.PRICE_CHANGED, "pricing.forget_cached_prices", pricing.handle_event),
+         Subscription(inventory_events.RESERVATION_EXPIRED, "orders.cancel_unpaid_order", cancel_unpaid_order),
+         Subscription(order_events.ORDER_CANCELLED, "payments.refund_cancelled_order", refund_cancelled_order),
+diff --git a/tests/events/test_handlers.py b/tests/events/test_handlers.py
+index 9c20ccc..05bc634 100644
+--- a/tests/events/test_handlers.py
++++ b/tests/events/test_handlers.py
+@@ -14,7 +14,6 @@ from order_fulfillment.persistence.outbox import OutboxRepository
+ from order_fulfillment.services.inventory import DEFAULT_RESERVATION_TTL
+ from order_fulfillment.services.pricing import PricingService
+ from tests.conftest import START
+-from tests.services.catalog_support import parts
+ from tests.services.inventory_support import outbox_events
+ from tests.services.orders_support import count_rows, order_shop
+ from tests.services.shipments_support import ORDER_ITEMS
+@@ -39,17 +38,6 @@ def stock(services: Services, warehouse_code: str, sku: str) -> StockLevel:
+     return next(lv for lv in services.inventory.stock_levels(sku) if lv.warehouse_code == warehouse_code)
+ 
+ 
+-def test_subscriptions_name_each_reaction_once_in_the_order_they_run(services: Services) -> None:
+-    wired = subscriptions(services.pricing, services.orders, services.payments)
+-
+-    assert [(s.event_type, s.name) for s in wired] == [
+-        ("catalog.bundle_changed", "pricing.forget_cached_components"),
+-        ("pricing.price_changed", "pricing.forget_cached_prices"),
+-        ("inventory.reservation_expired", "orders.cancel_unpaid_order"),
+-        ("orders.order_cancelled", "payments.refund_cancelled_order"),
+-    ]
+-
+-
+ class TestCancelledOrderRefund:
+     def test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched(
+         self, services: Services, connection: sqlite3.Connection, clock: FixedClock
+@@ -219,12 +207,3 @@ class TestPriceCache:
+         services.dispatcher.dispatch()
+ 
+         assert (stale, services.pricing.price_of("CHAIR-OAK-L", "EUR")) == (eur(4990), eur(5190))
+-
+-    def test_bundle_change_reaches_the_cache_once_events_are_dispatched(self, services: Services) -> None:
+-        services.pricing.price_of("SET-PAIR", "EUR")
+-        services.catalog.change_bundle_components("SET-PAIR", parts(CHAIR_OAK_L=1, LAMP_BRASS=1))
+-        stale = services.pricing.price_of("SET-PAIR", "EUR")
+-
+-        services.dispatcher.dispatch()
+-
+-        assert (stale, services.pricing.price_of("SET-PAIR", "EUR")) == (eur(11270), eur(6280))

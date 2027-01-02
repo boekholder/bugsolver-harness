@@ -1,0 +1,136 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-category-report-join
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: The sales-by-category report counts order lines several times.
+  category: calculation
+  tags:
+    - reporting
+    - missing_join_condition
+    - sql
+  difficulty_dimensions:
+    localization: medium
+    observability: high
+    repair: low
+    overall: medium
+  symptom_trap: false
+
+problem:
+  error_desc: Each paid order line counts once, under the category of its item. The units and sales of all categories together
+    must equal the units and sales of the window. For orders with more than one line, every category receives the units and
+    amounts of all lines of the order, so the category totals exceed the sales report.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /categories` `{"code": "LIGHTING", "name": "Lighting"}`'
+    - 'And `PUT /tax-rates/LIGHTING` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "LAMP", "name": "Lamp", "category_code": "LIGHTING", "attribute_names": []}`'
+    - 'And `POST /products/LAMP/variants` `{"sku": "LAMP-BRASS", "attributes": {}, "weight_grams": 1800, "dimensions": {"length_mm":
+      300, "width_mm": 300, "height_mm": 600}}`'
+    - 'And `PUT /price-lists/STANDARD/prices/LAMP-BRASS` `{"unit_price": {"amount": "30.00", "currency": "EUR"}}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "LAMP-BRASS", "quantity": 10}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 3}, {"sku": "LAMP-BRASS", "quantity": 1}], "currency":
+      "EUR", "destination": "DE-EAST"}`'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_visa"}`, header `Idempotency-Key: pay-key-1` → captured
+      213.84 EUR'
+    - When `GET /reports/sales-by-category?from=2026-03-02&to=2026-03-02`
+  actual_behavior: '`200`, FURNITURE: `units` 6, `sales` 213.84; LIGHTING: `units` 2, `sales` 213.84; `total`: `units` 8,
+    `sales` 427.68 EUR.'
+  expected_behavior: '`200`, FURNITURE: `units` 3, `sales` 178.14; LIGHTING: `units` 1, `sales` 35.70; `total`: `units` 4,
+    `sales` 213.84 EUR, the same as `GET /reports/sales` for that day.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The sales-by-category query joins each paid order line with every line of its order, so for orders with several
+    lines every category receives the units and amounts of all lines.
+  root_cause:
+    type: missing_code
+    description: The join on order_lines lacks the condition on the line number.
+  locations:
+    - file: src/order_fulfillment/persistence/reporting.py
+      symbol: ReportingQueries.category_figures
+      from_line: 67
+      to_line: 67
+  related_components:
+    - src/order_fulfillment/api/reporting.py
+    - src/order_fulfillment/services/reporting.py
+    - src/order_fulfillment/domain/reporting
+  expected_files:
+    - src/order_fulfillment/persistence/reporting.py
+    - tests/api/test_reporting_api.py
+    - tests/persistence/test_reporting_queries.py
+    - tests/services/test_reporting_service.py
+  expected_symbols:
+    - ReportingQueries.category_figures
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_reporting_api.py::TestCategoryEndpoint::test_get_sales_by_category_returns_the_rolled_up_category_tree
+    - tests/persistence/test_reporting_queries.py::TestCategoryFigures::test_category_figures_give_units_sales_and_refunds_of_items_filed_directly_under_each_category
+    - tests/persistence/test_reporting_queries.py::TestCategoryFigures::test_category_figures_count_a_line_once_however_often_it_was_refunded
+    - tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_rolls_line_sales_and_refunds_up_the_category_tree
+    - tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_in_utc_leaves_out_the_payment_captured_before_the_window
+    - tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_total_matches_the_sales_report_total[Europe/Berlin]
+    - tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_total_matches_the_sales_report_total[UTC]
+    - tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_total_matches_the_sales_report_total[America/New_York]
+    - tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_total_matches_the_sales_report_total[Asia/Tokyo]
+  pass_to_pass_tests:
+    - tests/persistence/test_reporting_queries.py::TestCategoryFigures::test_category_figures_list_categories_that_only_had_refunds_in_the_window
+    - tests/persistence/test_reporting_queries.py::TestCategoryFigures::test_category_figures_are_empty_for_a_currency_without_orders
+    - tests/persistence/test_reporting_queries.py::TestCouponSales::test_coupon_sales_count_each_payment_once_whatever_the_number_of_order_lines
+    - tests/persistence/test_reporting_queries.py::TestCouponSales::test_coupon_sales_leave_out_declined_payments_and_other_currencies
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_in_utc_moves_payments_made_before_midnight_in_utc_to_the_earlier_day
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_groups_days_into_weeks
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_covers_only_orders_in_the_requested_currency
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_is_all_zero_for_a_currency_nobody_paid_in
+    - tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_is_empty_when_nothing_happened_in_the_window
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/persistence/reporting.py
+    - tests/api/test_reporting_api.py
+    - tests/persistence/test_reporting_queries.py
+    - tests/services/test_reporting_service.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

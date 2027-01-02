@@ -1,0 +1,56 @@
+diff --git a/tests/api/test_reporting_api.py b/tests/api/test_reporting_api.py
+index e83428d..085fb7d 100644
+--- a/tests/api/test_reporting_api.py
++++ b/tests/api/test_reporting_api.py
+@@ -201,7 +201,7 @@ class TestRequestErrors:
+                 REPORTS,
+                 [
+                     {**BERLIN_WINDOW, "time_zone": "Europe/Atlantis"},
+-                    {**BERLIN_WINDOW, "time_zone": "Mars/Olympus"},
++                    {**BERLIN_WINDOW, "from": "2026-03-05"},
+                     {**BERLIN_WINDOW, "from": "2025-01-01"},
+                     {**BERLIN_WINDOW, "currency": "eur"},
+                 ],
+@@ -219,3 +219,12 @@ class TestRequestErrors:
+     def test_reports_return_422_when_a_day_is_missing_or_malformed(self, client: TestClient) -> None:
+         assert client.get("/reports/kpis", params={"to": "2026-03-04"}).status_code == 422
+         assert client.get("/reports/kpis", params={"from": "2026-03-02", "to": "4.3.2026"}).status_code == 422
++
++    def test_get_sales_returns_422_when_window_ends_before_it_starts(self, client: TestClient) -> None:
++        response = client.get("/reports/sales", params={"from": "2026-03-04", "to": "2026-03-02"})
++
++        assert response.status_code == 422
++        assert response.json() == {
++            "error": "invalid_report_request",
++            "message": "the window ends on 2026-03-02, before it starts on 2026-03-04",
++        }
+diff --git a/tests/domain/reporting/test_window.py b/tests/domain/reporting/test_window.py
+index 8d926e6..a9b0ab6 100644
+--- a/tests/domain/reporting/test_window.py
++++ b/tests/domain/reporting/test_window.py
+@@ -59,6 +59,10 @@ class TestWindowValidation:
+     def test_window_accepts_a_single_day(self) -> None:
+         assert ReportWindow(date(2026, 3, 2), date(2026, 3, 2), BERLIN).days == 1
+ 
++    def test_window_raises_invalid_report_request_when_it_ends_before_it_starts(self) -> None:
++        with pytest.raises(InvalidReportRequestError, match="before it starts"):
++            ReportWindow(date(2026, 3, 2), date(2026, 3, 1), BERLIN)
++
+     def test_window_accepts_exactly_the_maximum_number_of_days(self) -> None:
+         window = ReportWindow(date(2026, 1, 1), date(2027, 1, 1), BERLIN)
+ 
+diff --git a/tests/services/test_reporting_service.py b/tests/services/test_reporting_service.py
+index 1fc10ea..1dedb41 100644
+--- a/tests/services/test_reporting_service.py
++++ b/tests/services/test_reporting_service.py
+@@ -188,6 +188,10 @@ class TestRequests:
+         with pytest.raises(InvalidReportRequestError, match="unknown time zone"):
+             shop.reporting.kpis(FIRST_DAY, LAST_DAY, "Europe/Atlantis")
+ 
++    def test_reports_raise_invalid_report_request_when_window_is_reversed(self, shop: ReportingShop) -> None:
++        with pytest.raises(InvalidReportRequestError, match="before it starts"):
++            shop.reporting.category_report(LAST_DAY, FIRST_DAY, BERLIN)
++
+     def test_reports_use_the_configured_base_currency_by_default(
+         self, shop: ReportingShop, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

@@ -1,0 +1,105 @@
+{
+  "task_id": "ofs-report-reversed-window",
+  "ok": true,
+  "validated_at": "2027-01-02T15:14:39+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1383,
+      "failed": 4
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 4
+    },
+    "select-p2p": {
+      "passed": 15
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_raises_invalid_report_request_when_it_ends_before_it_starts",
+    "tests.services.test_reporting_service.TestRequests::test_reports_raise_invalid_report_request_when_window_is_reversed",
+    "tests.api.test_reporting_api.TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/sales-by-category-params1]",
+    "tests.api.test_reporting_api.TestRequestErrors::test_get_sales_returns_422_when_window_ends_before_it_starts"
+  ],
+  "pass_to_pass_ids": [
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_accepts_a_single_day",
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_accepts_exactly_the_maximum_number_of_days",
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_raises_invalid_report_request_when_it_is_one_day_longer_than_allowed",
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_raises_invalid_report_request_when_time_zone_is_unknown[Mars/Olympus]",
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_raises_invalid_report_request_when_time_zone_is_unknown[]",
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_raises_invalid_report_request_when_time_zone_is_unknown[../etc/passwd]",
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_raises_invalid_report_request_when_time_zone_is_unknown[CET+1]",
+    "tests.domain.reporting.test_window.TestBuckets::test_buckets_cover_every_day_of_the_window_once_and_never_span_two_periods",
+    "tests.services.test_reporting_service.TestRequests::test_reports_raise_invalid_report_request_when_time_zone_is_unknown",
+    "tests.services.test_reporting_service.TestRequests::test_reports_raise_invalid_report_request_when_currency_is_malformed",
+    "tests.api.test_reporting_api.TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/sales-params0]",
+    "tests.api.test_reporting_api.TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/coupons-params2]",
+    "tests.api.test_reporting_api.TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/kpis-params3]",
+    "tests.api.test_reporting_api.TestRequestErrors::test_reports_return_422_when_a_day_is_missing_or_malformed",
+    "tests.api.test_reporting_api.TestSalesEndpoint::test_get_sales_returns_daily_figures_and_total_for_the_berlin_window"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "2cd8b868ce999e77a8f0dd2b70715242dc92113ca71dd6b4167b821beb5d6da8",
+      "test_patch": "4ceb468c3ae02266fcee1c7c183b5dee184298a76e0e3d4f6c8ce99fe31d35f1",
+      "gold_patch": "53815fef857ed7ee826afb3bc37424a476a32bb3215e17318ee3ff4232825872"
+    },
+    "fail_to_pass_tests": [
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_raises_invalid_report_request_when_it_ends_before_it_starts",
+      "tests/services/test_reporting_service.py::TestRequests::test_reports_raise_invalid_report_request_when_window_is_reversed",
+      "tests/api/test_reporting_api.py::TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/sales-by-category-params1]",
+      "tests/api/test_reporting_api.py::TestRequestErrors::test_get_sales_returns_422_when_window_ends_before_it_starts"
+    ],
+    "pass_to_pass_tests": [
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_accepts_a_single_day",
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_accepts_exactly_the_maximum_number_of_days",
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_raises_invalid_report_request_when_it_is_one_day_longer_than_allowed",
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_raises_invalid_report_request_when_time_zone_is_unknown[Mars/Olympus]",
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_raises_invalid_report_request_when_time_zone_is_unknown[]",
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_raises_invalid_report_request_when_time_zone_is_unknown[../etc/passwd]",
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_raises_invalid_report_request_when_time_zone_is_unknown[CET+1]",
+      "tests/domain/reporting/test_window.py::TestBuckets::test_buckets_cover_every_day_of_the_window_once_and_never_span_two_periods",
+      "tests/services/test_reporting_service.py::TestRequests::test_reports_raise_invalid_report_request_when_time_zone_is_unknown",
+      "tests/services/test_reporting_service.py::TestRequests::test_reports_raise_invalid_report_request_when_currency_is_malformed",
+      "tests/api/test_reporting_api.py::TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/sales-params0]",
+      "tests/api/test_reporting_api.py::TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/coupons-params2]",
+      "tests/api/test_reporting_api.py::TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/kpis-params3]",
+      "tests/api/test_reporting_api.py::TestRequestErrors::test_reports_return_422_when_a_day_is_missing_or_malformed",
+      "tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_returns_daily_figures_and_total_for_the_berlin_window"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

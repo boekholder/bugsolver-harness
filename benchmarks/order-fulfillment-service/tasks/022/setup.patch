@@ -1,0 +1,55 @@
+diff --git a/src/order_fulfillment/services/orders.py b/src/order_fulfillment/services/orders.py
+index 32bee4c..9725720 100644
+--- a/src/order_fulfillment/services/orders.py
++++ b/src/order_fulfillment/services/orders.py
+@@ -147,7 +147,7 @@ class OrderService:
+         """
+         with transaction(self._connection):
+             order = self.get_order(order_id)
+-            if order.status is not OrderStatus.PLACED:
++            if order.status is OrderStatus.PAID:
+                 return order
+             return self.cancel_within_transaction(order_id, CancellationReason.RESERVATION_EXPIRED)
+ 
+diff --git a/tests/events/test_handlers.py b/tests/events/test_handlers.py
+index 9c20ccc..ca9b150 100644
+--- a/tests/events/test_handlers.py
++++ b/tests/events/test_handlers.py
+@@ -182,18 +182,6 @@ class TestExpiredReservation:
+         assert stock(services, "BER", "CHAIR-OAK-L") == StockLevel("BER", "CHAIR-OAK-L", on_hand=5, reserved=0)
+         assert count_rows(connection, "refunds") == 0
+ 
+-    def test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is(
+-        self, services: Services, clock: FixedClock
+-    ) -> None:
+-        clock.set(START + DEFAULT_RESERVATION_TTL)
+-        services.inventory.expire_due_reservations()
+-        cancelled = services.orders.cancel_order("ord-000001", CancellationReason.CUSTOMER_REQUEST)
+-
+-        report = services.dispatcher.dispatch()
+-
+-        assert report.dead == report.retrying == 0
+-        assert services.orders.get_order("ord-000001") == cancelled
+-
+     def test_paid_order_is_not_cancelled_however_long_shipping_takes(
+         self, services: Services, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_order_lifecycle.py b/tests/services/test_order_lifecycle.py
+index e4e4d1d..7dd7714 100644
+--- a/tests/services/test_order_lifecycle.py
++++ b/tests/services/test_order_lifecycle.py
+@@ -267,14 +267,6 @@ class TestCancelForExpiredReservation:
+         assert shop.orders.get_order("ord-000001") == paid
+         assert outbox_types(connection) == events_before
+ 
+-    def test_cancel_for_expired_reservation_leaves_cancelled_order_unchanged(
+-        self, connection: sqlite3.Connection, clock: FixedClock
+-    ) -> None:
+-        shop = shop_with_order(connection, clock)
+-        cancelled = shop.orders.cancel_order("ord-000001")
+-
+-        assert shop.orders.cancel_for_expired_reservation("ord-000001") == cancelled
+-
+     def test_cancel_for_expired_reservation_raises_not_found_when_order_is_unknown(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

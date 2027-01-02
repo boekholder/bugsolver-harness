@@ -1,0 +1,12 @@
+diff --git a/src/order_fulfillment/domain/shipping/parcel.py b/src/order_fulfillment/domain/shipping/parcel.py
+index 92983de..6b3a526 100644
+--- a/src/order_fulfillment/domain/shipping/parcel.py
++++ b/src/order_fulfillment/domain/shipping/parcel.py
+@@ -91,6 +91,6 @@ def parse_tariff(brackets: Sequence[WeightBracket], currency: str) -> Tariff:
+     for lighter, heavier in pairwise(ordered):
+         if lighter.max_grams == heavier.max_grams:
+             raise InvalidShippingSetupError(f"weight limit {lighter.max_grams} g appears more than once")
+-        if heavier.price <= lighter.price:
++        if heavier.price < lighter.price:
+             raise InvalidShippingSetupError(f"the bracket up to {heavier.max_grams} g is cheaper than a lighter one")
+     return Tariff(tuple(ordered))

@@ -1,0 +1,249 @@
+diff --git a/tests/api/test_catalog_api.py b/tests/api/test_catalog_api.py
+index edb85da..8b819d8 100644
+--- a/tests/api/test_catalog_api.py
++++ b/tests/api/test_catalog_api.py
+@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
+ 
+ from order_fulfillment.api.app import build_services, create_app
+ from order_fulfillment.domain.common import FixedClock, SequentialIdGenerator
++from tests.services.inventory_support import outbox_types
+ 
+ BOX = {"length_mm": 600, "width_mm": 450, "height_mm": 320}
+ 
+@@ -196,6 +197,17 @@ class TestBundleEndpoints:
+ 
+ 
+ class TestDiscontinueAndExplode:
++    def test_discontinue_variant_reports_affected_bundles_and_bundle_becomes_unsellable(
++        self, catalog: TestClient, connection: sqlite3.Connection
++    ) -> None:
++        response = catalog.post("/items/LAMP-BRASS/discontinue")
++
++        assert response.status_code == 200
++        assert response.json() == {"sku": "LAMP-BRASS", "kind": "VARIANT", "affected_bundles": ["SET-PAIR"]}
++        assert catalog.get("/bundles/SET-PAIR").json()["sellable"] is False
++        assert catalog.get("/variants/LAMP-BRASS").json()["active"] is False
++        assert outbox_types(connection)[-1] == "catalog.item_discontinued"
++
+     def test_discontinue_returns_409_when_item_is_already_discontinued(self, catalog: TestClient) -> None:
+         catalog.post("/items/SET-PAIR/discontinue")
+ 
+@@ -214,6 +226,14 @@ class TestDiscontinueAndExplode:
+             "items": [{"sku": "CHAIR-OAK-L", "quantity": 6}, {"sku": "LAMP-BRASS", "quantity": 6}]
+         }
+ 
++    def test_explode_returns_409_when_an_item_is_not_sellable(self, catalog: TestClient) -> None:
++        catalog.post("/items/CHAIR-OAK-L/discontinue")
++
++        response = catalog.post("/items/explode", json={"items": [{"sku": "SET-PAIR", "quantity": 1}]})
++
++        assert response.status_code == 409
++        assert response.json()["error"] == "item_not_sellable"
++
+     def test_explode_returns_422_when_a_sku_is_repeated(self, catalog: TestClient) -> None:
+         body = {"items": [{"sku": "LAMP-BRASS", "quantity": 2}, {"sku": "LAMP-BRASS", "quantity": 3}]}
+ 
+diff --git a/tests/api/test_orders_api.py b/tests/api/test_orders_api.py
+index 1bfe763..8d84e10 100644
+--- a/tests/api/test_orders_api.py
++++ b/tests/api/test_orders_api.py
+@@ -163,6 +163,19 @@ def test_post_orders_can_use_stock_of_a_reservation_that_has_expired(client: Tes
+     ]
+ 
+ 
++def test_post_orders_returns_409_when_a_bundle_contains_a_discontinued_variant(client: TestClient) -> None:
++    assert client.post("/items/LAMP-BRASS/discontinue").status_code == 200
++
++    response = client.post(
++        "/orders", json={"items": [{"sku": "SET-PAIR", "quantity": 1}], "currency": "EUR", "destination": "DE-EAST"}
++    )
++
++    assert response.status_code == 409
++    assert response.json()["error"] == "item_not_sellable"
++    assert client.get("/orders").json() == []
++    assert client.get("/stock/CHAIR-OAK-L").json()["total_available"] == 13
++
++
+ def test_post_orders_returns_409_and_records_nothing_when_stock_is_insufficient(client: TestClient) -> None:
+     response = client.post(
+         "/orders", json={"items": [{"sku": "CHAIR-OAK-L", "quantity": 14}], "currency": "EUR", "destination": "DE-EAST"}
+diff --git a/tests/domain/catalog/test_composition.py b/tests/domain/catalog/test_composition.py
+index 25e3a5d..9f91af0 100644
+--- a/tests/domain/catalog/test_composition.py
++++ b/tests/domain/catalog/test_composition.py
+@@ -148,6 +148,11 @@ class TestCheckComposition:
+ 
+ 
+ class TestInactiveParts:
++    def test_inactive_parts_lists_discontinued_items_anywhere_in_the_bundle_sorted(self) -> None:
++        active = {sku: True for sku in reachable("SET-DUO", GRAPH)} | {"LAMP": False, "DESK": False}
++
++        assert inactive_parts("SET-DUO", GRAPH, active) == ["DESK", "LAMP"]
++
+     def test_inactive_parts_includes_the_item_itself(self) -> None:
+         active = {sku: True for sku in reachable("SET-OFFICE", GRAPH)} | {"SET-OFFICE": False}
+ 
+diff --git a/tests/services/test_catalog_bundles.py b/tests/services/test_catalog_bundles.py
+index e3aac8e..34c6845 100644
+--- a/tests/services/test_catalog_bundles.py
++++ b/tests/services/test_catalog_bundles.py
+@@ -77,6 +77,19 @@ class TestDefineBundle:
+         with pytest.raises(UnknownItemError):
+             service.get_bundle("SET-NEW")
+ 
++    def test_define_bundle_raises_item_not_sellable_when_component_contains_discontinued_variant(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++        service.discontinue("LAMP-BRASS")
++        before = outbox_types(connection)
++
++        with pytest.raises(ItemNotSellableError) as error:
++            service.define_bundle("SET-NEW", "New", "HOME", parts(CHAIR_ASH_M=1, SET_ROOM=1))
++
++        assert (error.value.sku, error.value.inactive) == ("SET-ROOM", ["LAMP-BRASS"])
++        assert outbox_types(connection) == before
++
+     def test_define_bundle_accepts_maximum_depth_and_rejects_one_level_more(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -183,6 +196,19 @@ class TestDiscontinue:
+         assert (last.event_type, last.occurred_at) == ("catalog.item_discontinued", START + timedelta(minutes=2))
+         assert last.payload == {"sku": "CHAIR-OAK-L", "kind": "VARIANT", "affected_bundles": ["SET-PAIR", "SET-ROOM"]}
+ 
++    def test_discontinue_skips_active_bundles_that_were_already_unsellable(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++        service.define_bundle("SET-SOLO", "Solo", "CHAIRS", parts(CHAIR_OAK_L=3))
++        service.discontinue("LAMP-BRASS")
++
++        result = service.discontinue("CHAIR-OAK-L")
++
++        assert result.affected_bundles == ("SET-SOLO",)
++        assert service.get_bundle("SET-PAIR").active is True
++        assert outbox_events(connection)[-1].payload["affected_bundles"] == ["SET-SOLO"]
++
+     def test_discontinue_reports_no_bundles_when_no_bundle_contains_the_item(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -191,6 +217,19 @@ class TestDiscontinue:
+         assert service.discontinue("CHAIR-ASH-M").affected_bundles == ("SET-ROOM",)
+         assert service.discontinue("SET-ROOM").affected_bundles == ()
+ 
++    def test_discontinue_bundle_deactivates_only_the_bundle(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++
++        result = service.discontinue("SET-PAIR")
++
++        assert result.affected_bundles == ("SET-ROOM",)
++        assert service.get_bundle("SET-PAIR").active is False
++        assert service.get_variant("CHAIR-OAK-L").active is True
++        assert service.is_sellable("CHAIR-OAK-L") is True
++        assert service.is_sellable("SET-ROOM") is False
++
+     def test_discontinue_raises_item_discontinued_and_writes_nothing_when_already_discontinued(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -226,6 +265,19 @@ class TestContentsAndSellability:
+         with pytest.raises(UnknownItemError):
+             catalog_service(connection, clock).contents("SOFA-1")
+ 
++    def test_is_sellable_turns_false_for_bundles_containing_a_discontinued_variant(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++        assert service.is_sellable("SET-ROOM") is True
++
++        service.discontinue("LAMP-BRASS")
++
++        assert service.is_sellable("LAMP-BRASS") is False
++        assert service.is_sellable("SET-PAIR") is False
++        assert service.is_sellable("SET-ROOM") is False
++        assert service.is_sellable("CHAIR-ASH-M") is True
++
+     def test_is_sellable_raises_unknown_item_when_sku_is_missing(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -261,6 +313,17 @@ class TestExplode:
+ 
+         assert error.value.sku == "DESK-4"
+ 
++    def test_explode_raises_item_not_sellable_naming_the_ordered_item_and_discontinued_parts(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = catalog_service(connection, clock)
++        service.discontinue("CHAIR-OAK-L")
++
++        with pytest.raises(ItemNotSellableError) as error:
++            service.explode([("LAMP-BRASS", 1), ("SET-ROOM", 1)])
++
++        assert (error.value.sku, error.value.inactive) == ("SET-ROOM", ["CHAIR-OAK-L"])
++
+     def test_explode_raises_item_not_sellable_when_bundle_itself_is_discontinued(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_order_placement.py b/tests/services/test_order_placement.py
+index 0514f86..db0dae1 100644
+--- a/tests/services/test_order_placement.py
++++ b/tests/services/test_order_placement.py
+@@ -2,7 +2,7 @@ import sqlite3
+ 
+ import pytest
+ 
+-from order_fulfillment.domain.catalog import InvalidItemRequestError, UnknownItemError
++from order_fulfillment.domain.catalog import InvalidItemRequestError, ItemNotSellableError, UnknownItemError
+ from order_fulfillment.domain.common import FixedClock
+ from order_fulfillment.domain.inventory import (
+     InsufficientStockError,
+@@ -253,6 +253,17 @@ class TestPlaceOrder:
+             (LinePart("LAMP-BRASS", 2),),
+         ]
+ 
++    def test_place_order_raises_not_sellable_when_bundle_contains_discontinued_variant(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = order_shop(connection, clock)
++        shop.catalog.discontinue("LAMP-BRASS")
++
++        with pytest.raises(ItemNotSellableError):
++            shop.orders.place_order([("SET-PAIR", 1)], "EUR", "DE-EAST")
++
++        assert count_rows(connection, "orders") == 0
++
+     def test_place_order_raises_missing_exchange_rate_and_reserves_nothing_when_currency_has_no_rate(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_pricing_quotes.py b/tests/services/test_pricing_quotes.py
+index ae7fcc0..c784eaa 100644
+--- a/tests/services/test_pricing_quotes.py
++++ b/tests/services/test_pricing_quotes.py
+@@ -4,7 +4,7 @@ from decimal import Decimal
+ 
+ import pytest
+ 
+-from order_fulfillment.domain.catalog import InvalidItemRequestError, UnknownItemError
++from order_fulfillment.domain.catalog import InvalidItemRequestError, ItemNotSellableError, UnknownItemError
+ from order_fulfillment.domain.common import FixedClock
+ from order_fulfillment.domain.pricing import (
+     AppliedDiscount,
+@@ -198,6 +198,17 @@ class TestRejectedQuotes:
+         with pytest.raises(error):
+             pricing.quote(items, "EUR")
+ 
++    def test_quote_raises_item_not_sellable_when_bundle_contains_discontinued_variant(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = priced_shop(connection, clock)
++        shop.catalog.discontinue("LAMP-BRASS")
++
++        with pytest.raises(ItemNotSellableError) as raised:
++            shop.pricing.quote([("CHAIR-OAK-L", 1), ("SET-PAIR", 1)], "EUR")
++
++        assert raised.value.sku == "SET-PAIR"
++
+     def test_quote_raises_invalid_quote_request_when_currency_is_invalid(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

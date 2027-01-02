@@ -1,0 +1,140 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-reconnected-warehouse-time-zone
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Parcels are judged on time in a warehouse's old time zone after its dispatch settings were replaced.
+  category: date_time
+  tags:
+    - shipping
+    - incomplete_upsert
+    - sql
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: low
+    overall: high
+  symptom_trap: false
+
+problem:
+  error_desc: A parcel is on time if it arrives by its promised day, judged by the local day in the time zone of the warehouse
+    it left from. When a warehouse's dispatch settings are replaced, for example to correct its time zone, the new settings
+    apply from then on. Instead the key figures still judge the warehouse's parcels in the time zone it was first connected
+    with, so a parcel that arrived the day after its promised day counts as on time.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `PUT /warehouses/WH-NORTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "UTC", "cutoff": "14:00:00"}`'
+    - 'And `PUT /warehouses/WH-NORTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`
+      (replaces the settings above, now with time zone `Europe/Berlin`)'
+    - 'And `PUT /shipping/tariff` `{"brackets": [{"max_grams": 10000, "price": {"amount": "5.90", "currency": "EUR"}}, {"max_grams":
+      100000, "price": {"amount": "39.00", "currency": "EUR"}}]}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination": "DE-EAST"}`'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_visa"}`, header `Idempotency-Key: pay-key-1`'
+    - 'And `POST /orders/ord-000001/shipments` `{"warehouse_code": "WH-NORTH"}` → `promised_date` 2026-03-03'
+    - 'And at 2026-03-03T23:30:00Z (00:30 on 2026-03-04 in Berlin): `POST /shipments/shp-000001/deliver`'
+    - When `GET /reports/kpis?from=2026-03-02&to=2026-03-04&time_zone=Europe/Berlin`
+  actual_behavior: '`200`, `shipments_dispatched` 1, `shipments_delivered` 1, `shipments_on_time` 1, `on_time_rate_bp` 10000.'
+  expected_behavior: '`200`, `shipments_dispatched` 1, `shipments_delivered` 1, `shipments_on_time` 0, `on_time_rate_bp` 0.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: Replacing the dispatch settings of a warehouse updates hub and cutoff but keeps the old time zone, so the key
+    figures judge punctuality in the time zone the warehouse was first connected with.
+  root_cause:
+    type: missing_code
+    description: The update clause of the dispatch point upsert leaves out the time zone.
+  locations:
+    - file: src/order_fulfillment/persistence/shipping.py
+      symbol: DispatchPointRepository.put
+      from_line: 67
+      to_line: 67
+  related_components:
+    - src/order_fulfillment/api/reporting.py
+    - src/order_fulfillment/services/reporting.py
+    - src/order_fulfillment/persistence/reporting.py
+    - src/order_fulfillment/domain/reporting
+    - src/order_fulfillment/api/shipping.py
+    - src/order_fulfillment/services/shipping.py
+  expected_files:
+    - src/order_fulfillment/persistence/shipping.py
+    - tests/persistence/test_shipping_repositories.py
+    - tests/services/test_reporting_service.py
+    - tests/services/test_shipping_service.py
+  expected_symbols:
+    - DispatchPointRepository.put
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_put_dispatch_point_stores_and_replaces_the_connection_of_a_warehouse
+    - tests/services/test_shipping_service.py::TestDispatchPoints::test_connect_warehouse_replaces_hub_time_zone_and_cutoff
+    - tests/services/test_reporting_service.py::TestKpis::test_kpis_judge_punctuality_in_the_time_zone_a_warehouse_was_last_connected_with
+  pass_to_pass_tests:
+    - tests/api/test_reporting_api.py::TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures
+    - tests/api/test_reporting_api.py::TestKpiEndpoint::test_get_kpis_returns_null_rates_when_nothing_happened
+    - tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_dispatch_point_connects_warehouse_with_local_cutoff
+    - tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_dispatch_point_returns_422_when_time_zone_is_unknown
+    - tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_dispatch_point_returns_404_when_warehouse_is_unknown
+    - tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_hubs_are_listed_by_code_and_found_by_code
+    - tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_put_lane_adds_lanes_and_lists_them_by_origin_and_destination
+    - tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_put_lane_replaces_cost_and_days_of_the_lane_between_the_same_hubs_only
+    - tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_schema_rejects_lane_to_an_unknown_hub
+    - tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_zones_are_listed_by_code_and_found_by_code
+    - tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_tariff_replace_swaps_the_whole_price_list
+    - tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_holidays_are_listed_by_day_and_found_by_day
+    - tests/services/test_reporting_service.py::TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window
+    - tests/services/test_reporting_service.py::TestKpis::test_kpis_judge_punctuality_in_the_warehouse_time_zone_whatever_the_report_time_zone
+    - tests/services/test_reporting_service.py::TestKpis::test_kpis_for_another_currency_cover_only_its_orders_and_their_parcels
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day
+    - tests/services/test_shipments.py::TestShip::test_ship_after_the_warehouse_cutoff_promises_delivery_from_the_next_business_day
+    - tests/services/test_shipping_service.py::TestDispatchPoints::test_connect_warehouse_raises_unknown_warehouse_when_warehouse_does_not_exist
+    - tests/services/test_shipping_service.py::TestDispatchPoints::test_connect_warehouse_raises_unknown_hub_and_keeps_the_old_connection
+    - tests/services/test_shipping_service.py::TestDispatchPoints::test_connect_warehouse_raises_invalid_setup_when_time_zone_is_unknown
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/persistence/shipping.py
+    - tests/persistence/test_shipping_repositories.py
+    - tests/services/test_reporting_service.py
+    - tests/services/test_shipping_service.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

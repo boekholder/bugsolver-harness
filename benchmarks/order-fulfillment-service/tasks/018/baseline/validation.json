@@ -1,0 +1,141 @@
+{
+  "task_id": "ofs-report-day-in-utc",
+  "ok": true,
+  "validated_at": "2027-01-02T15:33:20+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1372,
+      "failed": 15
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 15
+    },
+    "select-p2p": {
+      "passed": 22
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.api.test_reporting_api.TestSalesEndpoint::test_get_sales_returns_daily_figures_and_total_for_the_berlin_window",
+    "tests.api.test_reporting_api.TestCategoryEndpoint::test_get_sales_by_category_returns_the_rolled_up_category_tree",
+    "tests.api.test_reporting_api.TestCouponEndpoint::test_get_coupons_lists_coupon_codes_and_orders_without_coupon",
+    "tests.api.test_reporting_api.TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures",
+    "tests.domain.reporting.test_sales.TestBuildSalesReport::test_periods_add_up_to_the_total_and_every_booking_is_counted_once",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_start_and_end_are_local_midnights_in_utc",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_start_lies_after_utc_midnight_in_time_zones_west_of_utc",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_start_honours_offsets_of_half_an_hour",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_day_on_which_clocks_go_forward_lasts_23_hours",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_day_on_which_clocks_go_back_lasts_25_hours",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin",
+    "tests.services.test_reporting_service.TestCategoryReport::test_category_report_rolls_line_sales_and_refunds_up_the_category_tree",
+    "tests.services.test_reporting_service.TestCouponReport::test_coupon_report_lists_used_coupons_first_and_orders_without_coupon_last",
+    "tests.services.test_reporting_service.TestCouponReport::test_coupon_report_has_only_the_no_coupon_row_when_no_coupon_was_used",
+    "tests.services.test_reporting_service.TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_reporting_api.TestSalesEndpoint::test_get_sales_groups_by_month_and_defaults_to_utc",
+    "tests.api.test_reporting_api.TestSalesEndpoint::test_get_sales_reports_other_currencies_when_asked",
+    "tests.api.test_reporting_api.TestSalesEndpoint::test_get_sales_returns_422_when_granularity_is_unknown",
+    "tests.domain.reporting.test_sales.TestBuildSalesReport::test_daily_report_puts_each_booking_on_its_local_day",
+    "tests.domain.reporting.test_sales.TestBuildSalesReport::test_daily_report_in_utc_counts_late_evening_payments_for_the_same_day",
+    "tests.domain.reporting.test_sales.TestBuildSalesReport::test_weekly_report_adds_up_the_days_of_the_window",
+    "tests.domain.reporting.test_sales.TestBuildSalesReport::test_report_lists_zero_periods_when_nothing_was_booked",
+    "tests.domain.reporting.test_sales.TestBuildSalesReport::test_refund_without_payment_in_the_period_lowers_its_revenue",
+    "tests.domain.reporting.test_window.TestPeriods::test_period_contains_the_day_and_the_next_period_starts_the_day_after_it_ends",
+    "tests.domain.reporting.test_window.TestWindowValidation::test_window_accepts_a_single_day",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_contains_includes_the_start_and_excludes_the_end",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_local_day_of_a_late_evening_instant_is_the_next_day_east_of_utc",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_local_day_uses_summer_time_after_the_clocks_went_forward",
+    "tests.domain.reporting.test_window.TestWindowInstants::test_instant_lies_in_the_window_exactly_when_its_local_day_does",
+    "tests.domain.reporting.test_window.TestBuckets::test_bucket_start_uses_the_local_day_of_the_instant",
+    "tests.domain.reporting.test_window.TestBuckets::test_bucket_start_is_the_window_start_when_the_period_began_before_the_window",
+    "tests.domain.reporting.test_window.TestBuckets::test_buckets_cover_every_day_of_the_window_once_and_never_span_two_periods",
+    "tests.domain.reporting.test_window.TestBuckets::test_bucket_start_names_the_bucket_that_holds_the_local_day_of_the_instant",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_in_utc_moves_payments_made_before_midnight_in_utc_to_the_earlier_day",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_groups_days_into_weeks",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_covers_only_orders_in_the_requested_currency",
+    "tests.services.test_reporting_service.TestSalesReport::test_sales_report_is_all_zero_for_a_currency_nobody_paid_in"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "ab90a0866143be074ce6e42953b2021084ee6608ddaf335b2c3bcc61d0324da1",
+      "test_patch": "1f2e8f8ab2383eb2a64930103c93344daacabd10365eea281a32a1eb959ed64c",
+      "gold_patch": "6c92d220bbd102d284b79fadd77a12d2eb82f837089bebd698ed5cb62cf26f60"
+    },
+    "fail_to_pass_tests": [
+      "tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_returns_daily_figures_and_total_for_the_berlin_window",
+      "tests/api/test_reporting_api.py::TestCategoryEndpoint::test_get_sales_by_category_returns_the_rolled_up_category_tree",
+      "tests/api/test_reporting_api.py::TestCouponEndpoint::test_get_coupons_lists_coupon_codes_and_orders_without_coupon",
+      "tests/api/test_reporting_api.py::TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures",
+      "tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_periods_add_up_to_the_total_and_every_booking_is_counted_once",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_start_and_end_are_local_midnights_in_utc",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_start_lies_after_utc_midnight_in_time_zones_west_of_utc",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_start_honours_offsets_of_half_an_hour",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_day_on_which_clocks_go_forward_lasts_23_hours",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_day_on_which_clocks_go_back_lasts_25_hours",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin",
+      "tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_rolls_line_sales_and_refunds_up_the_category_tree",
+      "tests/services/test_reporting_service.py::TestCouponReport::test_coupon_report_lists_used_coupons_first_and_orders_without_coupon_last",
+      "tests/services/test_reporting_service.py::TestCouponReport::test_coupon_report_has_only_the_no_coupon_row_when_no_coupon_was_used",
+      "tests/services/test_reporting_service.py::TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_groups_by_month_and_defaults_to_utc",
+      "tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_reports_other_currencies_when_asked",
+      "tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_returns_422_when_granularity_is_unknown",
+      "tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_daily_report_puts_each_booking_on_its_local_day",
+      "tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_daily_report_in_utc_counts_late_evening_payments_for_the_same_day",
+      "tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_weekly_report_adds_up_the_days_of_the_window",
+      "tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_report_lists_zero_periods_when_nothing_was_booked",
+      "tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_refund_without_payment_in_the_period_lowers_its_revenue",
+      "tests/domain/reporting/test_window.py::TestPeriods::test_period_contains_the_day_and_the_next_period_starts_the_day_after_it_ends",
+      "tests/domain/reporting/test_window.py::TestWindowValidation::test_window_accepts_a_single_day",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_contains_includes_the_start_and_excludes_the_end",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_local_day_of_a_late_evening_instant_is_the_next_day_east_of_utc",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_local_day_uses_summer_time_after_the_clocks_went_forward",
+      "tests/domain/reporting/test_window.py::TestWindowInstants::test_instant_lies_in_the_window_exactly_when_its_local_day_does",
+      "tests/domain/reporting/test_window.py::TestBuckets::test_bucket_start_uses_the_local_day_of_the_instant",
+      "tests/domain/reporting/test_window.py::TestBuckets::test_bucket_start_is_the_window_start_when_the_period_began_before_the_window",
+      "tests/domain/reporting/test_window.py::TestBuckets::test_buckets_cover_every_day_of_the_window_once_and_never_span_two_periods",
+      "tests/domain/reporting/test_window.py::TestBuckets::test_bucket_start_names_the_bucket_that_holds_the_local_day_of_the_instant",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_in_utc_moves_payments_made_before_midnight_in_utc_to_the_earlier_day",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_groups_days_into_weeks",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_covers_only_orders_in_the_requested_currency",
+      "tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_is_all_zero_for_a_currency_nobody_paid_in"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

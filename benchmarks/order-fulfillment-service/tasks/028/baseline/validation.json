@@ -1,0 +1,149 @@
+{
+  "task_id": "ofs-order-extra-parcel",
+  "ok": true,
+  "validated_at": "2027-01-02T15:44:47+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1385,
+      "failed": 2
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 2
+    },
+    "select-p2p": {
+      "passed": 39
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_judges_each_next_warehouse_by_what_is_still_missing",
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_get_shipping_plan_serves_the_rest_from_the_warehouse_that_covers_most_of_it"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_get_shipping_plan_lists_one_parcel_per_warehouse",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_serves_whole_request_from_one_warehouse_when_it_has_everything",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_prefers_lower_priority_value_when_two_warehouses_cover_everything",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_prefers_lower_code_when_coverage_and_priority_are_equal",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_picks_warehouse_covering_most_units_before_one_with_largest_single_stock",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_splits_sku_across_warehouses_when_no_single_one_has_enough",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_fills_remaining_skus_from_next_best_warehouse",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_succeeds_when_combined_stock_matches_request_exactly",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_raises_insufficient_stock_when_combined_stock_is_one_short",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_reports_alphabetically_first_short_sku_when_several_are_short",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_raises_insufficient_stock_with_zero_available_when_sku_is_stocked_nowhere",
+    "tests.domain.inventory.test_allocation.TestAllocationExamples::test_allocate_ignores_negative_availability_instead_of_counting_it",
+    "tests.domain.inventory.test_allocation.TestAllocationProperties::test_allocate_reserves_exactly_the_requested_quantity_per_sku",
+    "tests.domain.inventory.test_allocation.TestAllocationProperties::test_allocate_never_takes_more_than_a_warehouse_has",
+    "tests.domain.inventory.test_allocation.TestAllocationProperties::test_allocate_uses_one_warehouse_when_any_single_warehouse_can_serve_everything",
+    "tests.domain.inventory.test_allocation.TestAllocationProperties::test_allocate_raises_insufficient_stock_exactly_when_combined_stock_is_too_small",
+    "tests.services.test_inventory_concurrency::test_second_worker_cannot_reserve_units_that_first_worker_already_reserved",
+    "tests.services.test_inventory_concurrency::test_workers_together_reserve_exactly_the_stock_that_exists",
+    "tests.services.test_inventory_concurrency::test_worker_sees_stock_released_by_other_worker",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_holds_stock_in_one_warehouse_when_it_has_everything",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_persists_reservation_and_writes_stock_reserved_event",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_splits_sku_over_warehouses_when_none_has_enough_alone",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_takes_earlier_reservations_into_account",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_succeeds_when_request_takes_the_last_unit",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_raises_insufficient_stock_and_changes_nothing_when_one_unit_is_missing",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_rejects_second_active_reservation_for_the_same_order",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_allows_new_reservation_for_order_after_its_previous_one_was_released",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_raises_invalid_request_and_reserves_nothing_when_order_ref_is_blank[]",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_rejects_request_without_items",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_succeeds_when_combined_stock_is_exactly_sufficient",
+    "tests.services.test_shipments.TestPlanOrder::test_plan_order_plans_one_parcel_per_warehouse_in_code_order",
+    "tests.services.test_shipments.TestPlanOrder::test_plan_order_plans_parcels_for_an_order_that_is_not_paid_yet",
+    "tests.services.test_shipments.TestPlanOrder::test_plan_order_leaves_out_warehouses_that_have_shipped",
+    "tests.services.test_shipments.TestPlanOrder::test_plan_order_is_empty_once_the_order_is_cancelled",
+    "tests.services.test_shipments.TestPlanOrder::test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day",
+    "tests.services.test_shipments.TestPlanOrder::test_plan_order_raises_not_found_when_order_is_unknown"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "4b326698138c104f323e898a6a19a827bd8398640508709f18b52a2bcc0a9097",
+      "test_patch": "d0083b7a3d6542ea69cf957e86071eff6017749279ebbf61248f0cd75ed79783",
+      "gold_patch": "fde2a7f3032c2f6f33a4d0b621befde46aafed813ee07b865d432c1129e2e92e"
+    },
+    "fail_to_pass_tests": [
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_judges_each_next_warehouse_by_what_is_still_missing",
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipping_plan_serves_the_rest_from_the_warehouse_that_covers_most_of_it"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipping_plan_lists_one_parcel_per_warehouse",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_serves_whole_request_from_one_warehouse_when_it_has_everything",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_prefers_lower_priority_value_when_two_warehouses_cover_everything",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_prefers_lower_code_when_coverage_and_priority_are_equal",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_picks_warehouse_covering_most_units_before_one_with_largest_single_stock",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_splits_sku_across_warehouses_when_no_single_one_has_enough",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_fills_remaining_skus_from_next_best_warehouse",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_succeeds_when_combined_stock_matches_request_exactly",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_raises_insufficient_stock_when_combined_stock_is_one_short",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_reports_alphabetically_first_short_sku_when_several_are_short",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_raises_insufficient_stock_with_zero_available_when_sku_is_stocked_nowhere",
+      "tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_ignores_negative_availability_instead_of_counting_it",
+      "tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_reserves_exactly_the_requested_quantity_per_sku",
+      "tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_never_takes_more_than_a_warehouse_has",
+      "tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_uses_one_warehouse_when_any_single_warehouse_can_serve_everything",
+      "tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_raises_insufficient_stock_exactly_when_combined_stock_is_too_small",
+      "tests/services/test_inventory_concurrency.py::test_second_worker_cannot_reserve_units_that_first_worker_already_reserved",
+      "tests/services/test_inventory_concurrency.py::test_workers_together_reserve_exactly_the_stock_that_exists",
+      "tests/services/test_inventory_concurrency.py::test_worker_sees_stock_released_by_other_worker",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_holds_stock_in_one_warehouse_when_it_has_everything",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_persists_reservation_and_writes_stock_reserved_event",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_splits_sku_over_warehouses_when_none_has_enough_alone",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_takes_earlier_reservations_into_account",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_succeeds_when_request_takes_the_last_unit",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_insufficient_stock_and_changes_nothing_when_one_unit_is_missing",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_rejects_second_active_reservation_for_the_same_order",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_allows_new_reservation_for_order_after_its_previous_one_was_released",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_invalid_request_and_reserves_nothing_when_order_ref_is_blank[]",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_rejects_request_without_items",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_succeeds_when_combined_stock_is_exactly_sufficient",
+      "tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_one_parcel_per_warehouse_in_code_order",
+      "tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_parcels_for_an_order_that_is_not_paid_yet",
+      "tests/services/test_shipments.py::TestPlanOrder::test_plan_order_leaves_out_warehouses_that_have_shipped",
+      "tests/services/test_shipments.py::TestPlanOrder::test_plan_order_is_empty_once_the_order_is_cancelled",
+      "tests/services/test_shipments.py::TestPlanOrder::test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day",
+      "tests/services/test_shipments.py::TestPlanOrder::test_plan_order_raises_not_found_when_order_is_unknown"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

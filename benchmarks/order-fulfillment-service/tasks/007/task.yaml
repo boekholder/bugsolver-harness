@@ -1,0 +1,139 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-tax-rounding
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Order tax is one cent too low when it ends in half a cent.
+  category: calculation
+  tags:
+    - pricing
+    - wrong_rounding_mode
+  difficulty_dimensions:
+    localization: medium
+    observability: high
+    repair: low
+    overall: medium
+  symptom_trap: true
+
+problem:
+  error_desc: 'The tax of an order line is its net amount times the tax rate, rounded commercially to whole cents: half a
+    cent and more rounds up. When the exact tax ends in exactly half a cent and the cent below is even, the order is charged
+    one cent less tax than it should be, and its gross total is one cent too low. Currency conversion of prices keeps its
+    own rounding and must not change.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "3.75", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'When `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination": "DE-EAST"}`'
+  actual_behavior: '`201`, line 1: `net` 7.50, `tax` 1.42, `gross` 8.92 EUR; totals `tax` 1.42, `gross` 8.92 EUR.'
+  expected_behavior: '`201`, line 1: `net` 7.50, `tax` 1.43, `gross` 8.93 EUR (19 % of 7.50 = 1.425, rounded half up); totals
+    `tax` 1.43, `gross` 8.93 EUR. Prices converted into another currency are rounded as before.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The tax of an order line is rounded half to even instead of half up, so a tax that ends in exactly half a cent
+    with an even cent below is rounded down and the order is charged one cent too little.
+  root_cause:
+    type: incorrect_computation
+    description: The tax calculation rounds with Rounding.HALF_EVEN instead of Rounding.HALF_UP.
+  locations:
+    - file: src/order_fulfillment/domain/pricing/tax.py
+      symbol: tax_on
+      from_line: 41
+      to_line: 41
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/domain/orders
+    - src/order_fulfillment/services/pricing.py
+    - src/order_fulfillment/domain/pricing
+    - src/order_fulfillment/domain/common/money.py
+  expected_files:
+    - src/order_fulfillment/domain/pricing/tax.py
+    - tests/api/test_orders_api.py
+    - tests/domain/pricing/test_tax.py
+    - tests/services/test_order_placement.py
+  expected_symbols:
+    - tax_on
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1950-371]
+    - tests/api/test_orders_api.py::test_post_orders_rounds_tax_of_half_a_cent_up
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_rounds_line_tax_of_half_a_cent_up
+  pass_to_pass_tests:
+    - tests/api/test_orders_api.py::test_post_orders_returns_placed_order_with_lines_totals_and_next_actions
+    - tests/api/test_orders_api.py::test_post_orders_applies_coupon_to_the_totals
+    - tests/api/test_pricing_api.py::TestPriceEndpoints::test_get_price_converts_with_exchange_rate_put_before
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1050-factor0-200-200]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1150-factor1-219-218]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1049-factor2-199-199]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1051-factor3-200-200]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1150-factor4--219--218]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1050-factor5--200--200]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[1-factor6-1-0]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[-1-factor7--1-0]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_rounds_fractional_cents_according_to_rounding_mode[2000-factor8-380-380]
+    - tests/domain/common/test_money.py::TestMultiply::test_multiply_modes_differ_by_at_most_one_cent_and_only_on_ties
+    - tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[50-52]
+    - tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[250-262]
+    - tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_rounds_half_down_to_even_cent_when_upper_neighbour_is_odd[450-472]
+    - tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_rounds_half_to_even_when_lower_neighbour_is_odd
+    - tests/domain/pricing/test_model.py::TestExchangeRate::test_convert_is_within_half_a_cent_of_exact_value
+    - tests/domain/pricing/test_quote.py::TestWithoutDiscounts::test_quote_prices_each_line_and_adds_tax_per_line
+    - tests/domain/pricing/test_quote.py::TestWithoutDiscounts::test_taxes_sum_net_and_tax_per_rate_ordered_by_rate
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share
+    - tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1949-370]
+    - tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_rounds_half_up_to_whole_cents[1953-371]
+    - tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_returns_zero_when_rate_is_zero
+    - tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_keeps_currency_of_net_amount
+    - tests/domain/pricing/test_tax.py::TestTaxOn::test_tax_on_is_exact_value_rounded_half_up
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_freezes_quoted_prices_and_tax_into_a_placed_order
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/pricing/tax.py
+    - tests/api/test_orders_api.py
+    - tests/domain/pricing/test_tax.py
+    - tests/services/test_order_placement.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

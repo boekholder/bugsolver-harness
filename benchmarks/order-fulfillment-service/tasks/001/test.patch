@@ -1,0 +1,66 @@
+diff --git a/tests/api/test_inventory_api.py b/tests/api/test_inventory_api.py
+index eef101b..15a9cba 100644
+--- a/tests/api/test_inventory_api.py
++++ b/tests/api/test_inventory_api.py
+@@ -116,6 +116,21 @@ class TestReservationEndpoints:
+             ],
+         }
+ 
++    def test_post_reservation_takes_units_from_lower_priority_value_when_two_warehouses_cover_everything(
++        self, stocked: TestClient
++    ) -> None:
++        assert stocked.post("/warehouses", json={"code": "AUG", "name": "Augsburg", "priority": 3}).status_code == 201
++        assert stocked.post("/warehouses/AUG/stock", json={"sku": "CHAIR", "quantity": 7}).status_code == 200
++
++        body = reserve(stocked, "ord-1", CHAIR=5)
++
++        assert body["lines"] == [{"sku": "CHAIR", "warehouse_code": "BER", "quantity": 5}]
++        assert [(lv["warehouse_code"], lv["available"]) for lv in stocked.get("/stock/CHAIR").json()["levels"]] == [
++            ("AUG", 7),
++            ("BER", 1),
++            ("HAM", 9),
++        ]
++
+     def test_post_reservation_returns_409_with_details_when_stock_is_insufficient(self, stocked: TestClient) -> None:
+         response = stocked.post(
+             "/reservations", json={"order_ref": "ord-1", "items": [{"sku": "TABLE", "quantity": 5}]}
+diff --git a/tests/domain/inventory/test_allocation.py b/tests/domain/inventory/test_allocation.py
+index dc6faf2..fffd691 100644
+--- a/tests/domain/inventory/test_allocation.py
++++ b/tests/domain/inventory/test_allocation.py
+@@ -22,6 +22,11 @@ class TestAllocationExamples:
+ 
+         assert lines == [ReservationLine("CHAIR", "HAM", 5), ReservationLine("TABLE", "HAM", 2)]
+ 
++    def test_allocate_prefers_lower_priority_value_when_two_warehouses_cover_everything(self) -> None:
++        candidates = [wh("HAM", 4, CHAIR=8), wh("MUC", 2, CHAIR=8), wh("BER", 3, CHAIR=8)]
++
++        assert allocate({"CHAIR": 6}, candidates) == [ReservationLine("CHAIR", "MUC", 6)]
++
+     def test_allocate_prefers_lower_code_when_coverage_and_priority_are_equal(self) -> None:
+         candidates = [wh("MUC", 2, CHAIR=8), wh("FRA", 2, CHAIR=8)]
+ 
+@@ -152,6 +157,23 @@ class TestAllocationProperties:
+         assert len({(line.sku, line.warehouse_code) for line in lines}) == len(lines)
+         assert lines == sorted(lines, key=lambda line: (line.sku, line.warehouse_code))
+ 
++    @given(candidate_lists, st.data())
++    def test_allocate_uses_one_warehouse_when_any_single_warehouse_can_serve_everything(
++        self, candidates: list[WarehouseStock], data: st.DataObject
++    ) -> None:
++        stocked = [c for c in candidates if any(qty > 0 for qty in c.available.values())]
++        assume(stocked)
++        source = data.draw(st.sampled_from(stocked))
++        in_stock = sorted(sku for sku, qty in source.available.items() if qty > 0)
++        chosen = data.draw(st.lists(st.sampled_from(in_stock), min_size=1, unique=True))
++        requested = {sku: data.draw(st.integers(1, source.supply(sku))) for sku in chosen}
++        full = [c for c in candidates if all(c.supply(sku) >= qty for sku, qty in requested.items())]
++        expected = min(full, key=lambda c: (c.priority, c.warehouse_code)).warehouse_code
++
++        lines = allocate(requested, candidates)
++
++        assert {line.warehouse_code for line in lines} == {expected}
++
+     @given(requests, candidate_lists)
+     def test_allocate_raises_insufficient_stock_exactly_when_combined_stock_is_too_small(
+         self, requested: dict[str, int], candidates: list[WarehouseStock]

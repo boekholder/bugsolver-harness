@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/catalog/composition.py b/src/order_fulfillment/domain/catalog/composition.py
+index 18c3036..5b7d79c 100644
+--- a/src/order_fulfillment/domain/catalog/composition.py
++++ b/src/order_fulfillment/domain/catalog/composition.py
+@@ -92,7 +92,7 @@ def inactive_parts(sku: str, graph: ComponentGraph, active: Mapping[str, bool])
+ 
+     An item can only be sold if this list is empty.
+     """
+-    return [part for part in (sku,) if not active[part]]
++    return [part for part in reachable(sku, graph) if not active[part]]
+ 
+ 
+ def _expand_into(sku: str, quantity: int, graph: ComponentGraph, result: dict[str, int], path: tuple[str, ...]) -> None:

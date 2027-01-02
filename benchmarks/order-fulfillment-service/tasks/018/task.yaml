@@ -1,0 +1,149 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-report-day-in-utc
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Reports in a local time zone miss payments made late in the evening UTC.
+  category: date_time
+  tags:
+    - reporting
+    - wrong_time_zone
+  difficulty_dimensions:
+    localization: low
+    observability: high
+    repair: low
+    overall: medium
+  symptom_trap: true
+
+problem:
+  error_desc: A report window runs from local midnight of its first day to local midnight after its last day, in the requested
+    time zone. Every report (sales, sales by category, coupons, KPIs) counts a payment on its local day. For time zones east
+    of UTC, payments made shortly before midnight UTC on the day before the window belong to the window but are missing; payments
+    at the end of the window are counted although they belong to the next day.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And at 2026-03-02T23:30:00Z (00:30 on 2026-03-03 in Berlin): `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity":
+      2}], "currency": "EUR", "destination": "DE-EAST"}` → `ord-000001`'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_visa"}`, header `Idempotency-Key: pay-key-1` → captured
+      118.76 EUR at 2026-03-02T23:30:00Z'
+    - When `GET /reports/sales?from=2026-03-03&to=2026-03-03&time_zone=Europe/Berlin`
+  actual_behavior: '`200`, the period 2026-03-03 and `total` have `orders` 0, `sales` 0.00 EUR, `average_order_value` `null`.'
+  expected_behavior: '`200`, the period 2026-03-03 and `total` have `orders` 1, `sales` 118.76, `revenue` 118.76, `average_order_value`
+    118.76 EUR. Reports in UTC are unaffected.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The boundaries of a report window are computed at midnight UTC instead of local midnight in the time zone of
+    the report, so payments near midnight fall into the wrong window in every report.
+  root_cause:
+    type: wrong_reference
+    description: The midnight of a day is built in UTC instead of in the time zone of the report.
+  locations:
+    - file: src/order_fulfillment/domain/reporting/window.py
+      symbol: ReportWindow._midnight
+      from_line: 119
+      to_line: 119
+  related_components:
+    - src/order_fulfillment/api/reporting.py
+    - src/order_fulfillment/services/reporting.py
+    - src/order_fulfillment/persistence/reporting.py
+    - src/order_fulfillment/domain/reporting
+  expected_files:
+    - src/order_fulfillment/domain/reporting/window.py
+    - tests/api/test_reporting_api.py
+    - tests/domain/reporting/test_sales.py
+    - tests/domain/reporting/test_window.py
+    - tests/services/test_reporting_service.py
+  expected_symbols:
+    - ReportWindow._midnight
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_returns_daily_figures_and_total_for_the_berlin_window
+    - tests/api/test_reporting_api.py::TestCategoryEndpoint::test_get_sales_by_category_returns_the_rolled_up_category_tree
+    - tests/api/test_reporting_api.py::TestCouponEndpoint::test_get_coupons_lists_coupon_codes_and_orders_without_coupon
+    - tests/api/test_reporting_api.py::TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures
+    - tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_periods_add_up_to_the_total_and_every_booking_is_counted_once
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_start_and_end_are_local_midnights_in_utc
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_start_lies_after_utc_midnight_in_time_zones_west_of_utc
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_start_honours_offsets_of_half_an_hour
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_day_on_which_clocks_go_forward_lasts_23_hours
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_day_on_which_clocks_go_back_lasts_25_hours
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_counts_payments_and_refunds_on_their_local_day_in_berlin
+    - tests/services/test_reporting_service.py::TestCategoryReport::test_category_report_rolls_line_sales_and_refunds_up_the_category_tree
+    - tests/services/test_reporting_service.py::TestCouponReport::test_coupon_report_lists_used_coupons_first_and_orders_without_coupon_last
+    - tests/services/test_reporting_service.py::TestCouponReport::test_coupon_report_has_only_the_no_coupon_row_when_no_coupon_was_used
+    - tests/services/test_reporting_service.py::TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window
+  pass_to_pass_tests:
+    - tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_groups_by_month_and_defaults_to_utc
+    - tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_reports_other_currencies_when_asked
+    - tests/api/test_reporting_api.py::TestSalesEndpoint::test_get_sales_returns_422_when_granularity_is_unknown
+    - tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_daily_report_puts_each_booking_on_its_local_day
+    - tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_daily_report_in_utc_counts_late_evening_payments_for_the_same_day
+    - tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_weekly_report_adds_up_the_days_of_the_window
+    - tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_report_lists_zero_periods_when_nothing_was_booked
+    - tests/domain/reporting/test_sales.py::TestBuildSalesReport::test_refund_without_payment_in_the_period_lowers_its_revenue
+    - tests/domain/reporting/test_window.py::TestPeriods::test_period_contains_the_day_and_the_next_period_starts_the_day_after_it_ends
+    - tests/domain/reporting/test_window.py::TestWindowValidation::test_window_accepts_a_single_day
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_contains_includes_the_start_and_excludes_the_end
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_local_day_of_a_late_evening_instant_is_the_next_day_east_of_utc
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_local_day_uses_summer_time_after_the_clocks_went_forward
+    - tests/domain/reporting/test_window.py::TestWindowInstants::test_instant_lies_in_the_window_exactly_when_its_local_day_does
+    - tests/domain/reporting/test_window.py::TestBuckets::test_bucket_start_uses_the_local_day_of_the_instant
+    - tests/domain/reporting/test_window.py::TestBuckets::test_bucket_start_is_the_window_start_when_the_period_began_before_the_window
+    - tests/domain/reporting/test_window.py::TestBuckets::test_buckets_cover_every_day_of_the_window_once_and_never_span_two_periods
+    - tests/domain/reporting/test_window.py::TestBuckets::test_bucket_start_names_the_bucket_that_holds_the_local_day_of_the_instant
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_in_utc_moves_payments_made_before_midnight_in_utc_to_the_earlier_day
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_groups_days_into_weeks
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_covers_only_orders_in_the_requested_currency
+    - tests/services/test_reporting_service.py::TestSalesReport::test_sales_report_is_all_zero_for_a_currency_nobody_paid_in
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/reporting/window.py
+    - tests/api/test_reporting_api.py
+    - tests/domain/reporting/test_sales.py
+    - tests/domain/reporting/test_window.py
+    - tests/services/test_reporting_service.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

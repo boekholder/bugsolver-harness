@@ -1,0 +1,135 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-bundle-nested-quantity
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Contents of nested bundles are too small.
+  category: calculation
+  tags:
+    - catalog
+    - wrong_variable
+  difficulty_dimensions:
+    localization: low
+    observability: medium
+    repair: low
+    overall: low
+  symptom_trap: false
+
+problem:
+  error_desc: 'The variants a bundle consists of should be multiplied by every quantity on the way down: the quantity of the
+    bundle itself and the component quantity on each level. For a bundle that contains several units of another bundle, the
+    reported contents only count one unit of the inner bundle. The same happens when several units of a bundle are exploded
+    into variants, and orders with such bundles reserve too few units.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /bundles` `{"sku": "SET-PAIR", "name": "Pair of chairs", "category_code": "FURNITURE", "components": [{"sku":
+      "CHAIR-OAK", "quantity": 2}]}`'
+    - 'When `POST /bundles` `{"sku": "SET-DINING", "name": "Dining set", "category_code": "FURNITURE", "components": [{"sku":
+      "SET-PAIR", "quantity": 3}]}`'
+  actual_behavior: '`201`, `contents` = `[{"sku": "CHAIR-OAK", "quantity": 2}]`.'
+  expected_behavior: '`201`, `contents` = `[{"sku": "CHAIR-OAK", "quantity": 6}]` (3 pairs of 2 chairs). `POST /items/explode`
+    with `{"items": [{"sku": "SET-PAIR", "quantity": 3}]}` yields 6 × CHAIR-OAK, not 2.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: Expanding a bundle into variants passes only the component quantity to the next level instead of multiplying
+    it by the quantity of the enclosing level, so nested bundles and several units of a bundle resolve into too few variant
+    units (contents, explode and the stock reserved for orders).
+  root_cause:
+    type: wrong_reference
+    description: The recursive expansion passes component.quantity instead of quantity * component.quantity.
+  locations:
+    - file: src/order_fulfillment/domain/catalog/composition.py
+      symbol: _expand_into
+      from_line: 106
+      to_line: 106
+  related_components:
+    - src/order_fulfillment/api/catalog.py
+    - src/order_fulfillment/services/catalog.py
+    - src/order_fulfillment/domain/catalog
+    - src/order_fulfillment/persistence/catalog.py
+    - src/order_fulfillment/services/orders.py
+  expected_files:
+    - src/order_fulfillment/domain/catalog/composition.py
+    - tests/api/test_catalog_api.py
+    - tests/domain/catalog/test_composition.py
+    - tests/services/test_catalog_bundles.py
+    - tests/services/test_order_placement.py
+  expected_symbols:
+    - _expand_into
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 60
+  max_tokens: 2000000
+  timeout_s: 1800
+  max_model_calls: 80
+  max_tool_calls: 150
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_multiplies_component_quantities_by_ordered_quantity
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_multiplies_quantities_along_nested_bundles
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_counts_variant_once_per_path_when_reached_on_several_paths
+    - tests/domain/catalog/test_composition.py::TestExplode::test_explode_adds_up_variants_needed_by_several_items
+    - tests/domain/catalog/test_composition.py::TestCompositionProperties::test_expand_scales_linearly_with_quantity_and_matches_reference
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_contents_resolves_one_unit_into_variants_through_nested_bundles
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_sums_variants_over_bundles_and_single_items
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_after_component_change_uses_new_components
+    - tests/services/test_catalog_bundles.py::TestChangeBundleComponents::test_change_bundle_components_replaces_components_and_writes_event_with_previous_ones
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_variants_inside_bundles_but_keeps_bundle_as_order_line
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_stores_destination_and_freezes_bundle_contents_as_line_parts
+    - tests/api/test_catalog_api.py::TestBundleEndpoints::test_post_bundle_returns_contents_and_sellable_flag
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_variant_quantities_summed_over_bundles_and_single_items
+  pass_to_pass_tests:
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_returns_variant_itself_when_sku_is_not_a_bundle
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_returns_variants_sorted_by_sku
+    - tests/domain/catalog/test_composition.py::TestExpand::test_expand_raises_bundle_cycle_with_path_when_graph_contains_a_cycle
+    - tests/domain/catalog/test_composition.py::TestExplode::test_explode_returns_variants_sorted_by_sku
+    - tests/domain/catalog/test_composition.py::TestCompositionProperties::test_expand_yields_only_variants_reachable_from_the_bundle
+    - tests/domain/catalog/test_composition.py::TestCompositionProperties::test_explode_equals_sum_of_single_expansions
+    - tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_contents_raises_unknown_item_when_sku_is_missing
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_invalid_item_request_when_same_sku_is_given_twice
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_unknown_item_for_alphabetically_first_unknown_sku
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_item_not_sellable_naming_the_ordered_item_and_discontinued_parts
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_item_not_sellable_when_bundle_itself_is_discontinued
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_accepts_quantity_of_one
+    - tests/api/test_catalog_api.py::TestBundleEndpoints::test_put_components_returns_updated_contents
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_409_when_an_item_is_not_sellable
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_422_when_a_sku_is_repeated
+    - tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_404_when_sku_is_unknown
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/catalog/composition.py
+    - tests/api/test_catalog_api.py
+    - tests/domain/catalog/test_composition.py
+    - tests/services/test_catalog_bundles.py
+    - tests/services/test_order_placement.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

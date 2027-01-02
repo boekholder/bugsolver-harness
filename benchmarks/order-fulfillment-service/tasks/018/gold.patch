@@ -1,0 +1,10 @@
+diff --git a/src/order_fulfillment/domain/reporting/window.py b/src/order_fulfillment/domain/reporting/window.py
+index 2491e8e..cded3bf 100644
+--- a/src/order_fulfillment/domain/reporting/window.py
++++ b/src/order_fulfillment/domain/reporting/window.py
+@@ -116,4 +116,4 @@ class ReportWindow:
+         return max(period_start(self.local_day(instant), granularity), self.first_day)
+ 
+     def _midnight(self, day: date) -> datetime:
+-        return datetime.combine(day, time.min, tzinfo=UTC)
++        return datetime.combine(day, time.min, tzinfo=self.zone_info).astimezone(UTC)

@@ -1,0 +1,113 @@
+{
+  "task_id": "ofs-reconnected-warehouse-time-zone",
+  "ok": true,
+  "validated_at": "2027-01-02T15:46:58+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1384,
+      "failed": 3
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 3
+    },
+    "select-p2p": {
+      "passed": 20
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.persistence.test_shipping_repositories.TestNetworkRepositories::test_put_dispatch_point_stores_and_replaces_the_connection_of_a_warehouse",
+    "tests.services.test_shipping_service.TestDispatchPoints::test_connect_warehouse_replaces_hub_time_zone_and_cutoff",
+    "tests.services.test_reporting_service.TestKpis::test_kpis_judge_punctuality_in_the_time_zone_a_warehouse_was_last_connected_with"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_reporting_api.TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures",
+    "tests.api.test_reporting_api.TestKpiEndpoint::test_get_kpis_returns_null_rates_when_nothing_happened",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_dispatch_point_connects_warehouse_with_local_cutoff",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_dispatch_point_returns_422_when_time_zone_is_unknown",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_dispatch_point_returns_404_when_warehouse_is_unknown",
+    "tests.persistence.test_shipping_repositories.TestNetworkRepositories::test_hubs_are_listed_by_code_and_found_by_code",
+    "tests.persistence.test_shipping_repositories.TestNetworkRepositories::test_put_lane_adds_lanes_and_lists_them_by_origin_and_destination",
+    "tests.persistence.test_shipping_repositories.TestNetworkRepositories::test_put_lane_replaces_cost_and_days_of_the_lane_between_the_same_hubs_only",
+    "tests.persistence.test_shipping_repositories.TestNetworkRepositories::test_schema_rejects_lane_to_an_unknown_hub",
+    "tests.persistence.test_shipping_repositories.TestNetworkRepositories::test_zones_are_listed_by_code_and_found_by_code",
+    "tests.persistence.test_shipping_repositories.TestNetworkRepositories::test_tariff_replace_swaps_the_whole_price_list",
+    "tests.persistence.test_shipping_repositories.TestNetworkRepositories::test_holidays_are_listed_by_day_and_found_by_day",
+    "tests.services.test_reporting_service.TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window",
+    "tests.services.test_reporting_service.TestKpis::test_kpis_judge_punctuality_in_the_warehouse_time_zone_whatever_the_report_time_zone",
+    "tests.services.test_reporting_service.TestKpis::test_kpis_for_another_currency_cover_only_its_orders_and_their_parcels",
+    "tests.services.test_shipments.TestPlanOrder::test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day",
+    "tests.services.test_shipments.TestShip::test_ship_after_the_warehouse_cutoff_promises_delivery_from_the_next_business_day",
+    "tests.services.test_shipping_service.TestDispatchPoints::test_connect_warehouse_raises_unknown_warehouse_when_warehouse_does_not_exist",
+    "tests.services.test_shipping_service.TestDispatchPoints::test_connect_warehouse_raises_unknown_hub_and_keeps_the_old_connection",
+    "tests.services.test_shipping_service.TestDispatchPoints::test_connect_warehouse_raises_invalid_setup_when_time_zone_is_unknown"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "7826206742fbc50052e642a646251d072a4409bf185af0be1afcbb0f58c54ef1",
+      "test_patch": "1b32c4c27185cefd9b5e9253e2168b991d9a0c2099028d87e3382e25e32ef7e6",
+      "gold_patch": "3413f41f50ce751ec067ef1f24556256de64c5c050f9e736c5b08b6d72c3023a"
+    },
+    "fail_to_pass_tests": [
+      "tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_put_dispatch_point_stores_and_replaces_the_connection_of_a_warehouse",
+      "tests/services/test_shipping_service.py::TestDispatchPoints::test_connect_warehouse_replaces_hub_time_zone_and_cutoff",
+      "tests/services/test_reporting_service.py::TestKpis::test_kpis_judge_punctuality_in_the_time_zone_a_warehouse_was_last_connected_with"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_reporting_api.py::TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures",
+      "tests/api/test_reporting_api.py::TestKpiEndpoint::test_get_kpis_returns_null_rates_when_nothing_happened",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_dispatch_point_connects_warehouse_with_local_cutoff",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_dispatch_point_returns_422_when_time_zone_is_unknown",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_dispatch_point_returns_404_when_warehouse_is_unknown",
+      "tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_hubs_are_listed_by_code_and_found_by_code",
+      "tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_put_lane_adds_lanes_and_lists_them_by_origin_and_destination",
+      "tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_put_lane_replaces_cost_and_days_of_the_lane_between_the_same_hubs_only",
+      "tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_schema_rejects_lane_to_an_unknown_hub",
+      "tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_zones_are_listed_by_code_and_found_by_code",
+      "tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_tariff_replace_swaps_the_whole_price_list",
+      "tests/persistence/test_shipping_repositories.py::TestNetworkRepositories::test_holidays_are_listed_by_day_and_found_by_day",
+      "tests/services/test_reporting_service.py::TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window",
+      "tests/services/test_reporting_service.py::TestKpis::test_kpis_judge_punctuality_in_the_warehouse_time_zone_whatever_the_report_time_zone",
+      "tests/services/test_reporting_service.py::TestKpis::test_kpis_for_another_currency_cover_only_its_orders_and_their_parcels",
+      "tests/services/test_shipments.py::TestPlanOrder::test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day",
+      "tests/services/test_shipments.py::TestShip::test_ship_after_the_warehouse_cutoff_promises_delivery_from_the_next_business_day",
+      "tests/services/test_shipping_service.py::TestDispatchPoints::test_connect_warehouse_raises_unknown_warehouse_when_warehouse_does_not_exist",
+      "tests/services/test_shipping_service.py::TestDispatchPoints::test_connect_warehouse_raises_unknown_hub_and_keeps_the_old_connection",
+      "tests/services/test_shipping_service.py::TestDispatchPoints::test_connect_warehouse_raises_invalid_setup_when_time_zone_is_unknown"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

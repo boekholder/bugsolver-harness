@@ -1,0 +1,138 @@
+diff --git a/tests/api/test_orders_api.py b/tests/api/test_orders_api.py
+index b0be437..8d84e10 100644
+--- a/tests/api/test_orders_api.py
++++ b/tests/api/test_orders_api.py
+@@ -270,6 +270,20 @@ def test_cancel_order_returns_409_when_order_is_already_cancelled(client: TestCl
+     assert response.json()["error"] == "invalid_order_transition"
+ 
+ 
++def test_cancel_order_frees_the_stock_of_a_paid_order(client: TestClient) -> None:
++    standard_order(client)
++    paid = client.post(
++        "/orders/ord-000001/payments", json={"payment_token": "tok_visa"}, headers={"Idempotency-Key": "key-1"}
++    )
++    assert paid.status_code == 201, paid.text
++
++    response = client.post("/orders/ord-000001/cancel")
++
++    assert (response.status_code, response.json()["status"]) == (200, "CANCELLED")
++    assert client.get("/stock/CHAIR-OAK-L").json()["total_available"] == 13
++    assert client.get("/stock/LAMP-BRASS").json()["total_available"] == 13
++
++
+ def test_post_orders_gives_stacked_discounts_when_together_they_take_more_than_an_exclusive_one(
+     client: TestClient,
+ ) -> None:
+diff --git a/tests/api/test_outbox_api.py b/tests/api/test_outbox_api.py
+index 2d7e36c..9a1d5f1 100644
+--- a/tests/api/test_outbox_api.py
++++ b/tests/api/test_outbox_api.py
+@@ -34,6 +34,21 @@ def add_event_for_unknown_order(connection: sqlite3.Connection) -> int:
+         )
+ 
+ 
++def test_post_dispatch_refunds_a_cancelled_paid_order_and_reports_what_it_did(client: TestClient) -> None:
++    payment = client.post(
++        "/orders/ord-000001/payments", json={"payment_token": "tok_visa"}, headers={"Idempotency-Key": "key-1"}
++    )
++    assert payment.status_code == 201
++    client.post("/orders/ord-000001/cancel")
++
++    response = client.post("/admin/outbox/dispatch")
++
++    assert response.status_code == 200
++    assert response.json() == {"dispatched": 6, "retrying": 0, "dead": 0, "deferred": 0}
++    refunded = client.get("/payments/pay-000001").json()
++    assert (refunded["status"], refunded["refunded"]) == ("REFUNDED", {"amount": "205.75", "currency": "EUR"})
++
++
+ def test_post_dispatch_reports_nothing_when_outbox_is_empty(client: TestClient) -> None:
+     assert client.post("/admin/outbox/dispatch").json() == {"dispatched": 0, "retrying": 0, "dead": 0, "deferred": 0}
+ 
+diff --git a/tests/services/test_order_lifecycle.py b/tests/services/test_order_lifecycle.py
+index e23b86c..e4e4d1d 100644
+--- a/tests/services/test_order_lifecycle.py
++++ b/tests/services/test_order_lifecycle.py
+@@ -155,6 +155,22 @@ class TestCancelOrder:
+             "reason": "CUSTOMER_REQUEST",
+         }
+ 
++    def test_cancel_order_records_the_given_reason_for_a_paid_order(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = shop_with_order(connection, clock)
++        shop.orders.mark_paid("ord-000001")
++
++        cancelled = shop.orders.cancel_order("ord-000001", CancellationReason.PAYMENT_DECLINED)
++
++        assert (cancelled.status, cancelled.cancellation_reason, cancelled.version) == (
++            OrderStatus.CANCELLED,
++            CancellationReason.PAYMENT_DECLINED,
++            3,
++        )
++        assert outbox_events(connection)[-1].payload["from_status"] == "PAID"
++        assert shop.inventory.get_reservation(cancelled.reservation_id).status is ReservationStatus.RELEASED
++
+     def test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_shipments.py b/tests/services/test_shipments.py
+index e68f024..5244d39 100644
+--- a/tests/services/test_shipments.py
++++ b/tests/services/test_shipments.py
+@@ -52,6 +52,14 @@ class TestPlanOrder:
+ 
+         assert shop.shipments.plan_order("ord-000001") == [BER_PLAN]
+ 
++    def test_plan_order_is_empty_once_the_order_is_cancelled(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = shipment_shop(connection, clock)
++        shop.orders.cancel_order("ord-000001")
++
++        assert shop.shipments.plan_order("ord-000001") == []
++
+     def test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -172,6 +180,15 @@ class TestShip:
+         with pytest.raises(NothingToShipError):
+             shop.shipments.ship("ord-000001", "MUC")
+ 
++    def test_ship_raises_nothing_to_ship_when_order_was_cancelled(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = shipment_shop(connection, clock)
++        shop.orders.cancel_order("ord-000001")
++
++        with pytest.raises(NothingToShipError):
++            shop.shipments.ship("ord-000001", "HAM")
++
+     def test_ship_is_rejected_and_changes_nothing_when_order_is_not_paid(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -306,6 +323,24 @@ class TestDeliver:
+ 
+ 
+ class TestCancelPartiallyShippedOrder:
++    def test_cancel_gives_back_only_the_stock_that_has_not_been_shipped(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = shipment_shop(connection, clock)
++        shop.shipments.ship("ord-000001", "HAM")
++        before = len(outbox_types(connection))
++
++        shop.orders.cancel_order("ord-000001")
++
++        assert level(shop.inventory, "BER", "LAMP-BRASS") == StockLevel("BER", "LAMP-BRASS", on_hand=4, reserved=0)
++        assert level(shop.inventory, "HAM", "LAMP-BRASS") == StockLevel("HAM", "LAMP-BRASS", on_hand=0, reserved=0)
++        assert level(shop.inventory, "HAM", "CHAIR-OAK-L") == StockLevel("HAM", "CHAIR-OAK-L", on_hand=6, reserved=0)
++        assert shop.inventory.get_reservation("res-000001").status is ReservationStatus.RELEASED
++        events = outbox_events(connection)[before:]
++        assert [e.event_type for e in events] == ["inventory.reservation_released", "orders.order_cancelled"]
++        assert events[0].payload["lines"] == [{"sku": "LAMP-BRASS", "warehouse_code": "BER", "quantity": 1}]
++        assert events[1].payload["from_status"] == "PARTIALLY_SHIPPED"
++
+     def test_cancel_is_rejected_once_every_warehouse_has_shipped(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/services/orders.py b/src/order_fulfillment/services/orders.py
+index 9725720..32bee4c 100644
+--- a/src/order_fulfillment/services/orders.py
++++ b/src/order_fulfillment/services/orders.py
+@@ -147,7 +147,7 @@ class OrderService:
+         """
+         with transaction(self._connection):
+             order = self.get_order(order_id)
+-            if order.status is OrderStatus.PAID:
++            if order.status is not OrderStatus.PLACED:
+                 return order
+             return self.cancel_within_transaction(order_id, CancellationReason.RESERVATION_EXPIRED)
+ 

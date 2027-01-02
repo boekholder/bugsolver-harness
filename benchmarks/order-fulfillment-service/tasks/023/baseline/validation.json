@@ -1,0 +1,123 @@
+{
+  "task_id": "ofs-exclusive-discount-beats-stack",
+  "ok": true,
+  "validated_at": "2027-01-02T15:39:14+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1384,
+      "failed": 3
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 3
+    },
+    "select-p2p": {
+      "passed": 25
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_stack_wins_when_it_takes_more_than_any_exclusive_rule",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_stack_wins_over_exclusive_rule_when_both_take_the_same",
+    "tests.api.test_orders_api::test_post_orders_gives_stacked_discounts_when_together_they_take_more_than_an_exclusive_one"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_orders_api::test_post_orders_applies_coupon_to_the_totals",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_stacked_percentages_apply_to_what_previous_rules_left",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_stack_applies_rules_in_priority_order_regardless_of_input_order",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_stack_orders_rules_with_equal_priority_by_code",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_exclusive_rule_alone_wins_when_it_takes_more_than_the_stack",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_best_exclusive_rule_wins_when_there_is_no_stack",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_earlier_exclusive_rule_wins_when_exclusive_rules_take_the_same",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_rules_that_take_nothing_off_are_left_out",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_best_combination_returns_nothing_when_no_rules_apply",
+    "tests.domain.pricing.test_discounts.TestBestCombination::test_best_combination_never_exceeds_base_and_beats_every_single_candidate",
+    "tests.domain.pricing.test_discounts.TestLineAndOrderDiscounts::test_line_discounts_ignore_rules_that_do_not_apply_to_the_line",
+    "tests.domain.pricing.test_discounts.TestLineAndOrderDiscounts::test_order_discounts_use_only_order_rules_that_apply",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_order_discount_is_computed_on_lines_after_line_discounts",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_order_discount_shares_add_up_exactly_when_rounding_each_line_would_not",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_order_discount_share_follows_line_amounts_by_largest_remainder",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_order_minimum_is_checked_against_subtotal_after_line_discounts",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_coupon_discount_applies_only_when_coupon_is_given",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_coupon_line_discount_applies_only_when_coupon_is_given",
+    "tests.domain.pricing.test_quote.TestDiscounts::test_fixed_line_discount_counts_once_per_unit_and_never_exceeds_the_line",
+    "tests.services.test_pricing_quotes.TestQuote::test_quote_applies_category_discount_to_items_and_bundles_below_that_category",
+    "tests.services.test_pricing_quotes.TestQuote::test_quote_splits_order_discount_across_lines_and_taxes_the_rest",
+    "tests.services.test_pricing_quotes.TestCoupons::test_quote_applies_coupon_discount_when_coupon_is_given"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "2ac6ed7f1fd5dbf91c8e2e804db7061138bf6d4c66e50a86544ffea4bfef823e",
+      "test_patch": "f263883dd8b886724965cb8485f3342dae6ec543b5fbe136c5fd85ae7f997f38",
+      "gold_patch": "c125c4640deef2cdd158d18dc2001df64cf85f9a3c3620f47dd12f9e19ab08f8"
+    },
+    "fail_to_pass_tests": [
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_stack_wins_when_it_takes_more_than_any_exclusive_rule",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_stack_wins_over_exclusive_rule_when_both_take_the_same",
+      "tests/api/test_orders_api.py::test_post_orders_gives_stacked_discounts_when_together_they_take_more_than_an_exclusive_one"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_orders_api.py::test_post_orders_applies_coupon_to_the_totals",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_stacked_percentages_apply_to_what_previous_rules_left",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_stack_applies_rules_in_priority_order_regardless_of_input_order",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_stack_orders_rules_with_equal_priority_by_code",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_exclusive_rule_alone_wins_when_it_takes_more_than_the_stack",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_best_exclusive_rule_wins_when_there_is_no_stack",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_earlier_exclusive_rule_wins_when_exclusive_rules_take_the_same",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_rules_that_take_nothing_off_are_left_out",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_best_combination_returns_nothing_when_no_rules_apply",
+      "tests/domain/pricing/test_discounts.py::TestBestCombination::test_best_combination_never_exceeds_base_and_beats_every_single_candidate",
+      "tests/domain/pricing/test_discounts.py::TestLineAndOrderDiscounts::test_line_discounts_ignore_rules_that_do_not_apply_to_the_line",
+      "tests/domain/pricing/test_discounts.py::TestLineAndOrderDiscounts::test_order_discounts_use_only_order_rules_that_apply",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_is_computed_on_lines_after_line_discounts",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_shares_add_up_exactly_when_rounding_each_line_would_not",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_share_follows_line_amounts_by_largest_remainder",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_order_minimum_is_checked_against_subtotal_after_line_discounts",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_coupon_discount_applies_only_when_coupon_is_given",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_coupon_line_discount_applies_only_when_coupon_is_given",
+      "tests/domain/pricing/test_quote.py::TestDiscounts::test_fixed_line_discount_counts_once_per_unit_and_never_exceeds_the_line",
+      "tests/services/test_pricing_quotes.py::TestQuote::test_quote_applies_category_discount_to_items_and_bundles_below_that_category",
+      "tests/services/test_pricing_quotes.py::TestQuote::test_quote_splits_order_discount_across_lines_and_taxes_the_rest",
+      "tests/services/test_pricing_quotes.py::TestCoupons::test_quote_applies_coupon_discount_when_coupon_is_given"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

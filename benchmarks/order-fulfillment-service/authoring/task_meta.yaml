@@ -1,0 +1,421 @@
+# Hand-written task data that the catalog (order-fulfillment-service/docs/task-catalog.md) does not hold
+# in task.yaml form. Everything else comes from the catalog; see build_tasks.py.
+#
+# category          what the faulty logic is responsible for:
+#                   validation | calculation | selection | state_management | date_time | event_integration
+# root_cause.type   what is wrong in the code (after ODC defect types):
+#                   incorrect_condition | missing_code | wrong_reference | incorrect_computation | incorrect_control_flow
+# tags              module of the root cause, fine-grained type from the catalog, and the flags
+#                   outbox_event, concurrency, sql where they apply
+# related_components files on the path from the observing endpoint to the root cause (paths below
+#                   src/order_fulfillment/, folders allowed); location and F2P test files are added by the builder
+# given_override    replaces reproduction steps the parser cannot expand: {match: substring of the raw
+#                   step, with: [items]}; an item is a string or {blocks: S1-S5, replace: {old: new}, prefix, suffix}
+
+tasks:
+  E01:
+    number: "001"
+    category: selection
+    root_cause_type: incorrect_computation
+    description: >-
+      When several warehouses can each cover the same number of requested units, the allocation ranks them by
+      warehouse code before priority, so a warehouse with a lower code wins over the one with the lower (preferred)
+      priority value.
+    root_cause: The tie-break of the warehouse selection compares the warehouse code before the priority.
+    tags: [inventory, swapped_sort_key]
+    related_components: [api/inventory.py, services/inventory.py, domain/inventory, persistence/inventory.py]
+
+  E02:
+    number: "002"
+    category: validation
+    root_cause_type: missing_code
+    description: >-
+      The report window does not check that its last day is not before its first day, so a reversed window is
+      accepted and every report answers with an empty report instead of an invalid_report_request error.
+    root_cause: The check that rejects a window whose last day lies before its first day is missing.
+    tags: [reporting, missing_condition]
+    related_components: [api/reporting.py, services/reporting.py, domain/reporting]
+    test_edits:   # the cases come from zip(REPORTS, ...): the reversed window of this case becomes another bad window
+      - file: tests/api/test_reporting_api.py
+        handles:
+          - tests/api/test_reporting_api.py::TestRequestErrors::test_reports_return_422_invalid_report_request_for_a_bad_window_or_currency[/reports/sales-by-category-params1]
+        old: |2
+                              {**BERLIN_WINDOW, "from": "2026-03-05"},
+        new: |2
+                              {**BERLIN_WINDOW, "time_zone": "Mars/Olympus"},
+
+  E03:
+    number: "003"
+    category: validation
+    root_cause_type: incorrect_condition
+    description: >-
+      The tariff validation rejects a heavier weight bracket that costs the same as the lighter one, although only
+      a heavier bracket that is really cheaper is invalid.
+    root_cause: The price comparison uses <= instead of <, so equal prices count as cheaper.
+    tags: [shipping, off_by_one_boundary]
+    related_components: [api/shipping.py, services/shipping.py, domain/shipping, persistence/shipping.py]
+
+  E04:
+    number: "004"
+    category: calculation
+    root_cause_type: wrong_reference
+    description: >-
+      Expanding a bundle into variants passes only the component quantity to the next level instead of multiplying
+      it by the quantity of the enclosing level, so nested bundles and several units of a bundle resolve into too
+      few variant units (contents, explode and the stock reserved for orders).
+    root_cause: The recursive expansion passes component.quantity instead of quantity * component.quantity.
+    tags: [catalog, wrong_variable]
+    related_components: [api/catalog.py, services/catalog.py, domain/catalog, persistence/catalog.py, services/orders.py]
+
+  E05:
+    number: "005"
+    category: validation
+    root_cause_type: incorrect_condition
+    description: >-
+      A refund of exactly the remaining refundable amount is rejected as exceeding it, so a payment can never be
+      refunded completely through the refund endpoint.
+    root_cause: The refund limit check uses >= instead of >.
+    tags: [payments, off_by_one_boundary]
+    related_components: [api/payments.py, services/payments.py, domain/payments, persistence/payments.py]
+
+  E06:
+    number: "006"
+    category: validation
+    root_cause_type: incorrect_condition
+    description: The validation of percentage discounts treats 100 % (10000 basis points) as out of range.
+    root_cause: The upper bound of the percentage check is exclusive (<) instead of inclusive (<=).
+    tags: [pricing, off_by_one_boundary]
+    related_components: [api/pricing.py, services/pricing.py, domain/pricing, persistence/pricing.py]
+
+  M01:
+    number: "007"
+    category: calculation
+    root_cause_type: incorrect_computation
+    description: >-
+      The tax of an order line is rounded half to even instead of half up, so a tax that ends in exactly half a cent
+      with an even cent below is rounded down and the order is charged one cent too little.
+    root_cause: The tax calculation rounds with Rounding.HALF_EVEN instead of Rounding.HALF_UP.
+    tags: [pricing, wrong_rounding_mode]
+    related_components: [api/orders.py, services/orders.py, domain/orders, services/pricing.py, domain/pricing,
+                         domain/common/money.py]
+    given_override:
+      - match: "but in S6 the price"
+        with:
+          - {blocks: S1-S5}
+          - {blocks: S6, replace: {'"49.90"': '"3.75"'}}
+          - {blocks: S7-S10}
+
+  M02:
+    number: "008"
+    category: calculation
+    root_cause_type: wrong_reference
+    description: >-
+      An order discount is split over the lines in proportion to their unit prices instead of their amounts after
+      line discounts, so every line carries a wrong share of it (and wrong tax) while the order totals stay right.
+    root_cause: The allocation weights are taken from the unit price instead of the remaining amount of each line.
+    tags: [pricing, wrong_variable]
+    related_components: [api/orders.py, services/orders.py, domain/orders, api/pricing.py, services/pricing.py,
+                         domain/pricing, domain/common/money.py]
+
+  M03:
+    number: "009"
+    category: selection
+    root_cause_type: incorrect_computation
+    description: >-
+      Among the price lists in force for an item, the one with the highest priority value is chosen instead of the
+      lowest, so orders are charged the price of the less preferred list.
+    root_cause: The list price is selected with max instead of min over (priority, price list code).
+    tags: [pricing, wrong_operator]
+    related_components: [api/orders.py, services/orders.py, services/pricing.py, services/price_cache.py,
+                         domain/pricing, persistence/pricing.py]
+
+  M04:
+    number: "010"
+    category: calculation
+    root_cause_type: incorrect_computation
+    description: >-
+      The shared money DTO of the API converts decimal amount strings into cents through float and truncates, so
+      amounts such as 19.99 or 0.29 lose a cent on every endpoint that accepts amounts.
+    root_cause: The conversion computes int(float(amount) * 100) instead of using exact Decimal arithmetic.
+    tags: [api, float_precision]
+    related_components: [api/pricing.py, api/payments.py, api/shipping.py, services/pricing.py,
+                         domain/common/money.py]
+
+  M05:
+    number: "011"
+    category: state_management
+    root_cause_type: missing_code
+    description: >-
+      Reserving stock no longer expires due reservations first, so the stock of reservations whose time is over
+      stays bound and new orders or reservations fail with insufficient stock until the expiry is run by hand.
+    root_cause: The call that expires due reservations before a new reservation is made is missing.
+    tags: [inventory, missing_call]
+    related_components: [api/orders.py, services/orders.py, api/inventory.py, domain/inventory,
+                         persistence/inventory.py]
+
+  M06:
+    number: "012"
+    category: state_management
+    root_cause_type: incorrect_condition
+    description: >-
+      The query for reservations due for expiry leaves out reservations whose expiry time is exactly now, so the
+      expiry run keeps them active (with their stock and unpaid order) although they can no longer be paid.
+    root_cause: The SQL predicate compares expires_at < ? instead of expires_at <= ?.
+    tags: [inventory, off_by_one_boundary, sql]
+    related_components: [api/inventory.py, services/inventory.py, domain/inventory, services/orders.py,
+                         events/handlers.py]
+
+  M07:
+    number: "013"
+    category: state_management
+    root_cause_type: incorrect_condition
+    description: >-
+      Cancelling an order releases its reservation only while the reservation is ACTIVE; after payment it is
+      CONFIRMED, so the stock of a cancelled paid order stays reserved.
+    root_cause: >-
+      The release condition checks for status ACTIVE instead of whether the reservation still holds stock
+      (ACTIVE or CONFIRMED).
+    tags: [orders, wrong_condition]
+    related_components: [api/inventory.py, services/inventory.py, domain/inventory, persistence/inventory.py,
+                         api/orders.py, domain/orders]
+
+  M08:
+    number: "014"
+    category: validation
+    root_cause_type: wrong_reference
+    description: >-
+      The sellability check only looks at the item itself instead of everything it contains, so a bundle with a
+      discontinued component can still be ordered, quoted, exploded and used in new bundles.
+    root_cause: The inactive parts are searched among the item alone instead of all parts reachable from it.
+    tags: [catalog, wrong_variable]
+    related_components: [api/orders.py, services/orders.py, api/catalog.py, services/catalog.py,
+                         persistence/catalog.py, services/pricing.py]
+
+  M09:
+    number: "015"
+    category: date_time
+    root_cause_type: missing_code
+    description: >-
+      The business calendar used for parcel planning is built without the stored public holidays, so promised
+      delivery dates can fall on a holiday.
+    root_cause: The stored holidays are not passed to the business calendar when the planning setup is loaded.
+    tags: [shipping, missing_data]
+    related_components: [api/shipments.py, services/shipments.py, api/shipping.py, domain/shipping,
+                         persistence/shipping.py]
+
+  M10:
+    number: "016"
+    category: state_management
+    root_cause_type: incorrect_condition
+    description: >-
+      An order shipped in several parcels is marked delivered as soon as any of its parcels is delivered instead of
+      when all of them are.
+    root_cause: The delivery check uses any(...) instead of all(...) over the parcels of the order.
+    tags: [shipping, wrong_quantifier]
+    related_components: [api/orders.py, services/orders.py, domain/orders, api/shipments.py, domain/shipping,
+                         persistence/shipments.py]
+
+  M11:
+    number: "017"
+    category: calculation
+    root_cause_type: missing_code
+    description: >-
+      The sales-by-category query joins each paid order line with every line of its order, so for orders with
+      several lines every category receives the units and amounts of all lines.
+    root_cause: The join on order_lines lacks the condition on the line number.
+    tags: [reporting, missing_join_condition, sql]
+    related_components: [api/reporting.py, services/reporting.py, domain/reporting]
+    given_override:
+      - match: "L1–L2 with"
+        with:
+          - {blocks: L1, replace: {'"category_code": "FURNITURE"': '"category_code": "LIGHTING"'}}
+          - {blocks: L2-L3}
+
+  M12:
+    number: "018"
+    category: date_time
+    root_cause_type: wrong_reference
+    description: >-
+      The boundaries of a report window are computed at midnight UTC instead of local midnight in the time zone of
+      the report, so payments near midnight fall into the wrong window in every report.
+    root_cause: The midnight of a day is built in UTC instead of in the time zone of the report.
+    tags: [reporting, wrong_time_zone]
+    related_components: [api/reporting.py, services/reporting.py, persistence/reporting.py, domain/reporting]
+
+  H01:
+    number: "019"
+    category: calculation
+    root_cause_type: missing_code
+    description: >-
+      The cancellation refund of each line is not capped at what is still refundable on that line. After an
+      earlier partial refund it exceeds the rest, the payment rejects it, and the reaction to the cancellation
+      ends up dead, so the cancelled order is never refunded and its revenue stays in the sales report.
+    root_cause: >-
+      The refund per line is the unshipped value of the line instead of the smaller of that value and what is
+      still refundable on the line.
+    tags: [payments, missing_bound, outbox_event]
+    related_components: [api/reporting.py, services/reporting.py, persistence/reporting.py, api/payments.py,
+                         domain/payments, events, api/outbox.py, services/orders.py]
+
+  H02:
+    number: "020"
+    category: state_management
+    root_cause_type: incorrect_control_flow
+    description: >-
+      The error for a declined payment is raised inside the transaction of the capture, so the rollback discards
+      the recorded declined payment, the cancellation of the order, the release of its stock and the events.
+    root_cause: The raise for a declined payment happens inside the transaction block instead of after it commits.
+    tags: [payments, raise_inside_transaction]
+    related_components: [api/payments.py, domain/payments, persistence/payments.py, persistence/database.py,
+                         services/orders.py, services/inventory.py, api/inventory.py]
+
+  H03:
+    number: "021"
+    category: calculation
+    root_cause_type: wrong_reference
+    description: >-
+      When a parcel is recorded on an order, every line takes its units from the whole parcel instead of from what
+      earlier lines left, so one unit counts for several lines and the unshipped value of later lines, and with it
+      the refund on cancellation, is too low.
+    root_cause: Recording a shipment takes the units from the parcel items instead of the units not yet assigned.
+    tags: [orders, wrong_variable, outbox_event]
+    related_components: [api/payments.py, services/payments.py, domain/payments, events, api/shipments.py,
+                         services/shipments.py, services/orders.py]
+    given_override:
+      - match: "(instead of S8)"
+        with:
+          - '`POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 1}`'
+
+  H04:
+    number: "022"
+    category: state_management
+    root_cause_type: incorrect_condition
+    description: >-
+      The reaction to an expired reservation only leaves paid orders alone. An order that the customer cancelled
+      in the meantime is cancelled a second time, the transition fails and the outbox entry ends up dead.
+    root_cause: The guard checks whether the order is PAID instead of whether it is no longer PLACED.
+    tags: [orders, wrong_condition, outbox_event, concurrency]
+    related_components: [api/outbox.py, events/dispatcher.py, domain/orders, api/orders.py, services/inventory.py]
+
+  H05:
+    number: "023"
+    category: selection
+    root_cause_type: incorrect_control_flow
+    description: >-
+      As soon as an exclusive discount applies to a line, the stack of combinable discounts is no longer
+      considered, so the line gets the exclusive discount even when the combinable ones together take more off.
+    root_cause: >-
+      The candidates consist of the exclusive rules alone whenever there are any, instead of the stack plus each
+      exclusive rule.
+    tags: [pricing, wrong_candidates]
+    related_components: [api/orders.py, services/orders.py, services/pricing.py, domain/pricing,
+                         persistence/pricing.py]
+
+  H06:
+    number: "024"
+    category: event_integration
+    root_cause_type: wrong_reference
+    description: >-
+      The reaction to pricing.price_changed evicts the cache entry under the aggregate id of the event instead of
+      the SKU from its payload, so other workers keep charging the old price from their in-process cache.
+    root_cause: The price cache is invalidated with the aggregate id of the event instead of the SKU in the payload.
+    tags: [pricing, wrong_key, outbox_event, concurrency]
+    related_components: [api/orders.py, services/orders.py, services/price_cache.py, api/pricing.py,
+                         domain/pricing, events, api/outbox.py]
+    start: >-
+      two fresh instances of the service, worker 1 and worker 2, that share one empty database
+    given_override:
+      - match: "worker 1 and worker 2 share"
+        with:
+          - {blocks: S1-S10, prefix: "Through worker 1: "}
+          - "Through worker 2: `GET /prices/CHAIR-OAK?currency=EUR` → 49.90 EUR"
+          - >-
+            Through worker 1: `PUT /price-lists/STANDARD/prices/CHAIR-OAK`
+            `{"unit_price": {"amount": "44.90", "currency": "EUR"}}`
+          - >-
+            Through worker 2: `POST /admin/outbox/dispatch` →
+            `{"dispatched": 4, "retrying": 0, "dead": 0, "deferred": 0}`
+
+  H07:
+    number: "025"
+    category: event_integration
+    root_cause_type: wrong_reference
+    description: >-
+      The invalidation of cached bundle components is subscribed to catalog.bundle_defined instead of
+      catalog.bundle_changed, so bundle prices keep following the old components after a change.
+    root_cause: The subscription names the bundle-defined event instead of the bundle-changed event.
+    tags: [events, wrong_event_subscription, outbox_event]
+    related_components: [api/orders.py, services/orders.py, services/pricing.py, services/price_cache.py,
+                         events/dispatcher.py, api/catalog.py, services/catalog.py, domain/catalog]
+
+  H08:
+    number: "026"
+    category: event_integration
+    root_cause_type: wrong_reference
+    description: >-
+      The reaction to orders.order_cancelled reads the order id under the payload key order_ref, which the event
+      does not have, so the refund of a cancelled paid order fails on every attempt.
+    root_cause: The handler reads the payload key order_ref instead of order_id.
+    tags: [events, wrong_payload_key, outbox_event]
+    related_components: [api/payments.py, services/payments.py, domain/payments, events/dispatcher.py,
+                         services/orders.py, domain/orders, api/outbox.py]
+
+  H09:
+    number: "027"
+    category: calculation
+    root_cause_type: incorrect_computation
+    description: >-
+      Resolving several items into variants overwrites the units of a variant that several items need instead of
+      adding them up, so an order with a variant on its own and inside a bundle reserves too few units.
+    root_cause: The units of a variant are assigned instead of added to the running total.
+    tags: [catalog, overwrite_instead_of_sum]
+    related_components: [api/inventory.py, services/inventory.py, domain/inventory, services/orders.py,
+                         api/catalog.py, services/catalog.py]
+
+  H10:
+    number: "028"
+    category: selection
+    root_cause_type: incorrect_control_flow
+    description: >-
+      The allocation ranks the warehouses once by how much of the whole request they cover instead of choosing
+      again after every pick by what is still missing, so some orders are split over more warehouses and parcels
+      than needed.
+    root_cause: >-
+      The greedy loop walks a ranking computed once up front instead of selecting the best warehouse for the
+      remaining quantities in every step.
+    tags: [inventory, stale_greedy_choice]
+    related_components: [api/shipments.py, services/shipments.py, services/inventory.py, persistence/inventory.py,
+                         domain/shipping]
+    given_override:
+      - match: "and `PUT /warehouses/WH-SOUTH/dispatch`, each"
+        with:
+          - '`PUT /warehouses/WH-EAST/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+          - '`PUT /warehouses/WH-SOUTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+
+  H11:
+    number: "029"
+    category: calculation
+    root_cause_type: incorrect_computation
+    description: >-
+      When an amount is split, parts with equal remainders receive the leftover cents in reverse order, so the odd
+      cent goes to the later part (the last order line, the unshipped units) instead of the earlier one.
+    root_cause: The ranking by largest remainder breaks ties by descending instead of ascending part index.
+    tags: [common, wrong_tie_break]
+    related_components: [api/orders.py, services/orders.py, services/pricing.py, domain/pricing, domain/orders,
+                         domain/payments]
+
+  H12:
+    number: "030"
+    category: date_time
+    root_cause_type: missing_code
+    description: >-
+      Replacing the dispatch settings of a warehouse updates hub and cutoff but keeps the old time zone, so the key
+      figures judge punctuality in the time zone the warehouse was first connected with.
+    root_cause: The update clause of the dispatch point upsert leaves out the time zone.
+    tags: [shipping, incomplete_upsert, sql]
+    related_components: [api/reporting.py, services/reporting.py, persistence/reporting.py, domain/reporting,
+                         api/shipping.py, services/shipping.py]
+    given_override:
+      - match: "D1 (replaces it"
+        with:
+          - {blocks: D1, suffix: " (replaces the settings above, now with time zone `Europe/Berlin`)"}

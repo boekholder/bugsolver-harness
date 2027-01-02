@@ -1,0 +1,135 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-reserve-expired-stock
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Stock of expired reservations cannot be ordered again.
+  category: state_management
+  tags:
+    - inventory
+    - missing_call
+  difficulty_dimensions:
+    localization: medium
+    observability: medium
+    repair: low
+    overall: medium
+  symptom_trap: true
+
+problem:
+  error_desc: Stock reserved for an unpaid order is held for 15 minutes. Once that time is over, the reservation counts as
+    expired and its units are available again for every new reservation, whether it comes from an order or is made directly.
+    Instead, a new order is rejected for insufficient stock as long as nobody has run the expiry.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And at 2026-03-02T09:30:00Z: `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 10}], "currency": "EUR", "destination":
+      "DE-EAST"}` → `ord-000001`, unpaid, reservation expires at 09:45:00Z'
+    - 'When at 2026-03-02T09:50:00Z: `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 4}], "currency": "EUR", "destination":
+      "DE-EAST"}`'
+  actual_behavior: '`409` `{"error": "insufficient_stock", "message": "requested 4 of ''CHAIR-OAK'', but only 0 available"}`'
+  expected_behavior: '`201`, `ord-000002` is `PLACED` with reservation `res-000002` for 4 units; the reservation of `ord-000001`
+    is `EXPIRED`. The same holds for `POST /reservations` after a reservation has expired.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: Reserving stock no longer expires due reservations first, so the stock of reservations whose time is over stays
+    bound and new orders or reservations fail with insufficient stock until the expiry is run by hand.
+  root_cause:
+    type: missing_code
+    description: The call that expires due reservations before a new reservation is made is missing.
+  locations:
+    - file: src/order_fulfillment/services/inventory.py
+      symbol: InventoryService.reserve_within_transaction
+      from_line: 93
+      to_line: 94
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/api/inventory.py
+    - src/order_fulfillment/domain/inventory
+    - src/order_fulfillment/persistence/inventory.py
+  expected_files:
+    - src/order_fulfillment/services/inventory.py
+    - tests/api/test_orders_api.py
+    - tests/services/test_inventory_service.py
+    - tests/services/test_order_placement.py
+  expected_symbols:
+    - InventoryService.reserve_within_transaction
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_frees_stock_of_due_reservations_before_reserving
+    - tests/api/test_orders_api.py::test_post_orders_can_use_stock_of_a_reservation_that_has_expired
+  pass_to_pass_tests:
+    - tests/api/test_inventory_api.py::TestReservationEndpoints::test_post_reservation_returns_201_with_lines_and_utc_timestamps
+    - tests/api/test_inventory_api.py::TestReservationEndpoints::test_post_reservation_returns_409_with_details_when_stock_is_insufficient
+    - tests/api/test_inventory_api.py::TestReservationEndpoints::test_expire_endpoint_lists_ids_of_expired_reservations
+    - tests/services/test_inventory_reservations.py::TestFulfill::test_fulfill_raises_expired_and_keeps_stock_reserved_when_expiry_time_is_reached
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_holds_stock_in_one_warehouse_when_it_has_everything
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_persists_reservation_and_writes_stock_reserved_event
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_splits_sku_over_warehouses_when_none_has_enough_alone
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_takes_earlier_reservations_into_account
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_succeeds_when_request_takes_the_last_unit
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_insufficient_stock_and_changes_nothing_when_one_unit_is_missing
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_rejects_second_active_reservation_for_the_same_order
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_allows_new_reservation_for_order_after_its_previous_one_was_released
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_invalid_request_and_reserves_nothing_when_order_ref_is_blank[]
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_rejects_request_without_items
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_writes_reserved_and_placed_events_in_that_order
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_succeeds_when_combined_stock_is_exactly_sufficient
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_raises_insufficient_stock_and_records_nothing_when_one_unit_is_missing
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/services/inventory.py
+    - tests/api/test_orders_api.py
+    - tests/services/test_inventory_service.py
+    - tests/services/test_order_placement.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

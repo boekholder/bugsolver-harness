@@ -1,0 +1,12 @@
+diff --git a/src/order_fulfillment/services/inventory.py b/src/order_fulfillment/services/inventory.py
+index 63a21b5..8e36098 100644
+--- a/src/order_fulfillment/services/inventory.py
++++ b/src/order_fulfillment/services/inventory.py
+@@ -91,6 +91,7 @@ class InventoryService:
+         self._require_transaction()
+         requested = requested_quantities(items)
+         now = self._clock.now()
++        self._expire_due(now)
+         if self._reservations.holding_stock_for_order(order_ref) is not None:
+             raise DuplicateReservationError(order_ref)
+         lines = allocate(requested, self._stock.candidates_for(requested.keys()))

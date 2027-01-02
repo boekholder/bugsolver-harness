@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/persistence/reporting.py b/src/order_fulfillment/persistence/reporting.py
+index 88766e0..2e68bd2 100644
+--- a/src/order_fulfillment/persistence/reporting.py
++++ b/src/order_fulfillment/persistence/reporting.py
+@@ -64,7 +64,7 @@ class ReportingQueries:
+             "SUM(l.quantity) AS units, SUM(pl.amount_cents) AS sales_cents "
+             "FROM payments pay "
+             "JOIN payment_lines pl ON pl.payment_id = pay.id "
+-            "JOIN order_lines l ON l.order_id = pay.order_id "
++            "JOIN order_lines l ON l.order_id = pay.order_id AND l.line_no = pl.line_no "
+             f"{_LINE_CATEGORY} WHERE {_CAPTURED_IN_WINDOW} GROUP BY 1",
+             (currency, *_bounds(start, end)),
+         ).fetchall()

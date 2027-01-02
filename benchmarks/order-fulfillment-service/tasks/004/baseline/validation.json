@@ -1,0 +1,127 @@
+{
+  "task_id": "ofs-bundle-nested-quantity",
+  "ok": true,
+  "validated_at": "2027-01-02T15:17:07+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1374,
+      "failed": 13
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 13
+    },
+    "select-p2p": {
+      "passed": 17
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.domain.catalog.test_composition.TestExpand::test_expand_multiplies_component_quantities_by_ordered_quantity",
+    "tests.domain.catalog.test_composition.TestExpand::test_expand_multiplies_quantities_along_nested_bundles",
+    "tests.domain.catalog.test_composition.TestExpand::test_expand_counts_variant_once_per_path_when_reached_on_several_paths",
+    "tests.domain.catalog.test_composition.TestExplode::test_explode_adds_up_variants_needed_by_several_items",
+    "tests.domain.catalog.test_composition.TestCompositionProperties::test_expand_scales_linearly_with_quantity_and_matches_reference",
+    "tests.services.test_catalog_bundles.TestContentsAndSellability::test_contents_resolves_one_unit_into_variants_through_nested_bundles",
+    "tests.services.test_catalog_bundles.TestExplode::test_explode_sums_variants_over_bundles_and_single_items",
+    "tests.services.test_catalog_bundles.TestExplode::test_explode_after_component_change_uses_new_components",
+    "tests.services.test_catalog_bundles.TestChangeBundleComponents::test_change_bundle_components_replaces_components_and_writes_event_with_previous_ones",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_reserves_the_variants_inside_bundles_but_keeps_bundle_as_order_line",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_stores_destination_and_freezes_bundle_contents_as_line_parts",
+    "tests.api.test_catalog_api.TestBundleEndpoints::test_post_bundle_returns_contents_and_sellable_flag",
+    "tests.api.test_catalog_api.TestDiscontinueAndExplode::test_explode_returns_variant_quantities_summed_over_bundles_and_single_items"
+  ],
+  "pass_to_pass_ids": [
+    "tests.domain.catalog.test_composition.TestExpand::test_expand_returns_variant_itself_when_sku_is_not_a_bundle",
+    "tests.domain.catalog.test_composition.TestExpand::test_expand_returns_variants_sorted_by_sku",
+    "tests.domain.catalog.test_composition.TestExpand::test_expand_raises_bundle_cycle_with_path_when_graph_contains_a_cycle",
+    "tests.domain.catalog.test_composition.TestExplode::test_explode_returns_variants_sorted_by_sku",
+    "tests.domain.catalog.test_composition.TestCompositionProperties::test_expand_yields_only_variants_reachable_from_the_bundle",
+    "tests.domain.catalog.test_composition.TestCompositionProperties::test_explode_equals_sum_of_single_expansions",
+    "tests.services.test_catalog_bundles.TestContentsAndSellability::test_contents_raises_unknown_item_when_sku_is_missing",
+    "tests.services.test_catalog_bundles.TestExplode::test_explode_raises_invalid_item_request_when_same_sku_is_given_twice",
+    "tests.services.test_catalog_bundles.TestExplode::test_explode_raises_unknown_item_for_alphabetically_first_unknown_sku",
+    "tests.services.test_catalog_bundles.TestExplode::test_explode_raises_item_not_sellable_naming_the_ordered_item_and_discontinued_parts",
+    "tests.services.test_catalog_bundles.TestExplode::test_explode_raises_item_not_sellable_when_bundle_itself_is_discontinued",
+    "tests.services.test_catalog_bundles.TestExplode::test_explode_accepts_quantity_of_one",
+    "tests.api.test_catalog_api.TestBundleEndpoints::test_put_components_returns_updated_contents",
+    "tests.api.test_catalog_api.TestDiscontinueAndExplode::test_explode_returns_409_when_an_item_is_not_sellable",
+    "tests.api.test_catalog_api.TestDiscontinueAndExplode::test_explode_returns_422_when_a_sku_is_repeated",
+    "tests.api.test_catalog_api.TestDiscontinueAndExplode::test_explode_returns_404_when_sku_is_unknown",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "66b5c7a04bd9e386b8e626c932e5da5846643da4ddc8195c29ba00ed9be91a8c",
+      "test_patch": "cea2788d85579bcacf7fe5abd093174faa5b00608d04408ab09676ebbd88d51f",
+      "gold_patch": "5d7a6424a1264831a28ecd3d7c97cfbcd671c37f879519549e7b4b8274371f34"
+    },
+    "fail_to_pass_tests": [
+      "tests/domain/catalog/test_composition.py::TestExpand::test_expand_multiplies_component_quantities_by_ordered_quantity",
+      "tests/domain/catalog/test_composition.py::TestExpand::test_expand_multiplies_quantities_along_nested_bundles",
+      "tests/domain/catalog/test_composition.py::TestExpand::test_expand_counts_variant_once_per_path_when_reached_on_several_paths",
+      "tests/domain/catalog/test_composition.py::TestExplode::test_explode_adds_up_variants_needed_by_several_items",
+      "tests/domain/catalog/test_composition.py::TestCompositionProperties::test_expand_scales_linearly_with_quantity_and_matches_reference",
+      "tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_contents_resolves_one_unit_into_variants_through_nested_bundles",
+      "tests/services/test_catalog_bundles.py::TestExplode::test_explode_sums_variants_over_bundles_and_single_items",
+      "tests/services/test_catalog_bundles.py::TestExplode::test_explode_after_component_change_uses_new_components",
+      "tests/services/test_catalog_bundles.py::TestChangeBundleComponents::test_change_bundle_components_replaces_components_and_writes_event_with_previous_ones",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_variants_inside_bundles_but_keeps_bundle_as_order_line",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_stores_destination_and_freezes_bundle_contents_as_line_parts",
+      "tests/api/test_catalog_api.py::TestBundleEndpoints::test_post_bundle_returns_contents_and_sellable_flag",
+      "tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_variant_quantities_summed_over_bundles_and_single_items"
+    ],
+    "pass_to_pass_tests": [
+      "tests/domain/catalog/test_composition.py::TestExpand::test_expand_returns_variant_itself_when_sku_is_not_a_bundle",
+      "tests/domain/catalog/test_composition.py::TestExpand::test_expand_returns_variants_sorted_by_sku",
+      "tests/domain/catalog/test_composition.py::TestExpand::test_expand_raises_bundle_cycle_with_path_when_graph_contains_a_cycle",
+      "tests/domain/catalog/test_composition.py::TestExplode::test_explode_returns_variants_sorted_by_sku",
+      "tests/domain/catalog/test_composition.py::TestCompositionProperties::test_expand_yields_only_variants_reachable_from_the_bundle",
+      "tests/domain/catalog/test_composition.py::TestCompositionProperties::test_explode_equals_sum_of_single_expansions",
+      "tests/services/test_catalog_bundles.py::TestContentsAndSellability::test_contents_raises_unknown_item_when_sku_is_missing",
+      "tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_invalid_item_request_when_same_sku_is_given_twice",
+      "tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_unknown_item_for_alphabetically_first_unknown_sku",
+      "tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_item_not_sellable_naming_the_ordered_item_and_discontinued_parts",
+      "tests/services/test_catalog_bundles.py::TestExplode::test_explode_raises_item_not_sellable_when_bundle_itself_is_discontinued",
+      "tests/services/test_catalog_bundles.py::TestExplode::test_explode_accepts_quantity_of_one",
+      "tests/api/test_catalog_api.py::TestBundleEndpoints::test_put_components_returns_updated_contents",
+      "tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_409_when_an_item_is_not_sellable",
+      "tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_422_when_a_sku_is_repeated",
+      "tests/api/test_catalog_api.py::TestDiscontinueAndExplode::test_explode_returns_404_when_sku_is_unknown",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

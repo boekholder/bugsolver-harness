@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/catalog/composition.py b/src/order_fulfillment/domain/catalog/composition.py
+index 42c22b4..5b7d79c 100644
+--- a/src/order_fulfillment/domain/catalog/composition.py
++++ b/src/order_fulfillment/domain/catalog/composition.py
+@@ -31,7 +31,7 @@ def explode(quantities: Mapping[str, int], graph: ComponentGraph) -> dict[str, i
+     total: dict[str, int] = {}
+     for sku in sorted(quantities):
+         for variant_sku, quantity in expand(sku, quantities[sku], graph).items():
+-            total[variant_sku] = quantity
++            total[variant_sku] = total.get(variant_sku, 0) + quantity
+     return dict(sorted(total.items()))
+ 
+ 

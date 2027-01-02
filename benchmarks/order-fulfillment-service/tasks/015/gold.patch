@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/services/shipping.py b/src/order_fulfillment/services/shipping.py
+index 2202048..63f662e 100644
+--- a/src/order_fulfillment/services/shipping.py
++++ b/src/order_fulfillment/services/shipping.py
+@@ -162,7 +162,7 @@ class ShippingService:
+         return plan_parcel(items, units, origin, zone, self._setup(), self._clock.now())
+ 
+     def _setup(self) -> ShippingSetup:
+-        calendar = BusinessCalendar()
++        calendar = BusinessCalendar(holiday.day for holiday in self._holidays.list_all())
+         return ShippingSetup(self._lanes.list_all(), self.tariff(), calendar)
+ 
+     def _packed_unit(self, sku: str) -> PackedUnit:

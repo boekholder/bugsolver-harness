@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/persistence/shipping.py b/src/order_fulfillment/persistence/shipping.py
+index a24f59b..aa3ed3e 100644
+--- a/src/order_fulfillment/persistence/shipping.py
++++ b/src/order_fulfillment/persistence/shipping.py
+@@ -64,7 +64,7 @@ class DispatchPointRepository:
+         self._connection.execute(
+             "INSERT INTO dispatch_points (warehouse_code, hub_code, time_zone, cutoff) VALUES (?, ?, ?, ?) "
+             "ON CONFLICT (warehouse_code) DO UPDATE SET "
+-            "hub_code = excluded.hub_code, cutoff = excluded.cutoff",
++            "hub_code = excluded.hub_code, time_zone = excluded.time_zone, cutoff = excluded.cutoff",
+             (point.warehouse_code, point.hub_code, point.time_zone, point.cutoff.isoformat()),
+         )
+ 

@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/pricing/resolution.py b/src/order_fulfillment/domain/pricing/resolution.py
+index 50d6e32..1f89340 100644
+--- a/src/order_fulfillment/domain/pricing/resolution.py
++++ b/src/order_fulfillment/domain/pricing/resolution.py
+@@ -27,7 +27,7 @@ class PriceSource(Protocol):
+ def select_list_price(candidates: Sequence[ListPrice], currency: str, at: datetime) -> ListPrice | None:
+     """The price from the list in force with the lowest priority value, then the lowest code."""
+     matching = [c for c in candidates if c.unit_price.currency == currency and c.period.contains(at)]
+-    return max(matching, key=lambda c: (c.priority, c.price_list_code), default=None)
++    return min(matching, key=lambda c: (c.priority, c.price_list_code), default=None)
+ 
+ 
+ class PriceResolver:

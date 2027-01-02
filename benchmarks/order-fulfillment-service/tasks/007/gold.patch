@@ -1,0 +1,10 @@
+diff --git a/src/order_fulfillment/domain/pricing/tax.py b/src/order_fulfillment/domain/pricing/tax.py
+index 5d3a881..08495b8 100644
+--- a/src/order_fulfillment/domain/pricing/tax.py
++++ b/src/order_fulfillment/domain/pricing/tax.py
+@@ -38,4 +38,4 @@ def tax_rate_for(category_path: Sequence[str], rates: Mapping[str, int]) -> int:
+ 
+ def tax_on(net: Money, rate_bp: int) -> Money:
+     """Tax on a net amount; fractional cents are rounded half up."""
+-    return net.multiply(Fraction(rate_bp, BASIS_POINTS), Rounding.HALF_EVEN)
++    return net.multiply(Fraction(rate_bp, BASIS_POINTS), Rounding.HALF_UP)

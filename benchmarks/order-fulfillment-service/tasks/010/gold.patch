@@ -1,0 +1,10 @@
+diff --git a/src/order_fulfillment/api/money.py b/src/order_fulfillment/api/money.py
+index af38f44..b7a3044 100644
+--- a/src/order_fulfillment/api/money.py
++++ b/src/order_fulfillment/api/money.py
+@@ -32,4 +32,4 @@ class MoneyModel(BaseModel):
+             raise InvalidAmountError(f"invalid amount: {self.amount!r}")
+         if not _CURRENCY.fullmatch(self.currency):
+             raise InvalidAmountError(f"invalid currency code: {self.currency!r}")
+-        return Money(int(float(self.amount) * 100), self.currency)
++        return Money(int(Decimal(self.amount) * 100), self.currency)

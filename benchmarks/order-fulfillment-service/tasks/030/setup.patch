@@ -1,0 +1,109 @@
+diff --git a/src/order_fulfillment/persistence/shipping.py b/src/order_fulfillment/persistence/shipping.py
+index aa3ed3e..a24f59b 100644
+--- a/src/order_fulfillment/persistence/shipping.py
++++ b/src/order_fulfillment/persistence/shipping.py
+@@ -64,7 +64,7 @@ class DispatchPointRepository:
+         self._connection.execute(
+             "INSERT INTO dispatch_points (warehouse_code, hub_code, time_zone, cutoff) VALUES (?, ?, ?, ?) "
+             "ON CONFLICT (warehouse_code) DO UPDATE SET "
+-            "hub_code = excluded.hub_code, time_zone = excluded.time_zone, cutoff = excluded.cutoff",
++            "hub_code = excluded.hub_code, cutoff = excluded.cutoff",
+             (point.warehouse_code, point.hub_code, point.time_zone, point.cutoff.isoformat()),
+         )
+ 
+diff --git a/tests/persistence/test_shipping_repositories.py b/tests/persistence/test_shipping_repositories.py
+index 6f7d2a8..bb0bd29 100644
+--- a/tests/persistence/test_shipping_repositories.py
++++ b/tests/persistence/test_shipping_repositories.py
+@@ -1,6 +1,6 @@
+ import sqlite3
+ from dataclasses import replace
+-from datetime import UTC, date, datetime, time, timedelta
++from datetime import UTC, date, datetime, timedelta
+ 
+ import pytest
+ 
+@@ -9,7 +9,6 @@ from order_fulfillment.domain.inventory import Reservation, ReservationLine, War
+ from order_fulfillment.domain.orders import LinePart, Order, OrderLine, OrderStatus
+ from order_fulfillment.domain.shipping import (
+     DeliveryZone,
+-    DispatchPoint,
+     Holiday,
+     Hub,
+     Lane,
+@@ -24,7 +23,6 @@ from order_fulfillment.persistence.inventory import ReservationRepository, Wareh
+ from order_fulfillment.persistence.orders import OrderRepository
+ from order_fulfillment.persistence.shipments import ShipmentRepository
+ from order_fulfillment.persistence.shipping import (
+-    DispatchPointRepository,
+     HolidayRepository,
+     HubRepository,
+     LaneRepository,
+@@ -82,19 +80,6 @@ class TestNetworkRepositories:
+         with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+             LaneRepository(connection).put(Lane("H-BER", "H-HAM", eur(400), 1))
+ 
+-    def test_put_dispatch_point_stores_and_replaces_the_connection_of_a_warehouse(
+-        self, connection: sqlite3.Connection, hubs: HubRepository
+-    ) -> None:
+-        WarehouseRepository(connection).add(Warehouse("BER", "Berlin", 1))
+-        points = DispatchPointRepository(connection)
+-        points.put(DispatchPoint("BER", "H-BER", "Europe/Berlin", time(15, 0)))
+-
+-        points.put(DispatchPoint("BER", "H-FRA", "Europe/Lisbon", time(13, 45, 30)))
+-
+-        assert points.get("BER") == DispatchPoint("BER", "H-FRA", "Europe/Lisbon", time(13, 45, 30))
+-        assert points.list_all() == [DispatchPoint("BER", "H-FRA", "Europe/Lisbon", time(13, 45, 30))]
+-        assert points.get("HAM") is None
+-
+     def test_zones_are_listed_by_code_and_found_by_code(
+         self, connection: sqlite3.Connection, hubs: HubRepository
+     ) -> None:
+diff --git a/tests/services/test_reporting_service.py b/tests/services/test_reporting_service.py
+index 1dedb41..f67f143 100644
+--- a/tests/services/test_reporting_service.py
++++ b/tests/services/test_reporting_service.py
+@@ -1,5 +1,5 @@
+ import sqlite3
+-from datetime import date, time
++from datetime import date
+ 
+ import pytest
+ 
+@@ -146,16 +146,6 @@ class TestKpis:
+         assert (kpis.shipments_dispatched, kpis.shipments_delivered, kpis.shipments_on_time) == (3, 2, 1)
+         assert kpis.on_time_rate_bp == 5000
+ 
+-    def test_kpis_judge_punctuality_in_the_time_zone_a_warehouse_was_last_connected_with(
+-        self, shop: ReportingShop
+-    ) -> None:
+-        shop.shipping.connect_warehouse("BER", "H-BER", "UTC", time(15, 0))
+-
+-        kpis = shop.reporting.kpis(FIRST_DAY, LAST_DAY, BERLIN)
+-
+-        assert (kpis.shipments_dispatched, kpis.shipments_delivered, kpis.shipments_on_time) == (3, 2, 2)
+-        assert kpis.on_time_rate_bp == 10000
+-
+     def test_kpis_judge_punctuality_in_the_warehouse_time_zone_whatever_the_report_time_zone(
+         self, shop: ReportingShop
+     ) -> None:
+diff --git a/tests/services/test_shipping_service.py b/tests/services/test_shipping_service.py
+index f571139..1261a8b 100644
+--- a/tests/services/test_shipping_service.py
++++ b/tests/services/test_shipping_service.py
+@@ -119,15 +119,6 @@ class TestLanes:
+ 
+ 
+ class TestDispatchPoints:
+-    def test_connect_warehouse_replaces_hub_time_zone_and_cutoff(self, shipping: ShippingService) -> None:
+-        point = shipping.connect_warehouse("HAM", "H-BER", "Europe/Lisbon", time(12, 30))
+-
+-        assert point == DispatchPoint("HAM", "H-BER", "Europe/Lisbon", time(12, 30))
+-        assert shipping.list_dispatch_points() == [
+-            DispatchPoint("BER", "H-BER", "Europe/Berlin", time(15, 0)),
+-            DispatchPoint("HAM", "H-BER", "Europe/Lisbon", time(12, 30)),
+-        ]
+-
+     def test_connect_warehouse_raises_unknown_warehouse_when_warehouse_does_not_exist(
+         self, shipping: ShippingService
+     ) -> None:

@@ -1,0 +1,133 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-price-list-priority
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Orders use the price of the less preferred price list.
+  category: selection
+  tags:
+    - pricing
+    - wrong_operator
+  difficulty_dimensions:
+    localization: medium
+    observability: high
+    repair: low
+    overall: medium
+  symptom_trap: false
+
+problem:
+  error_desc: When an item has a price on several price lists that are in force, the list with the lowest priority value wins
+    (between equal priorities, the lowest list code). Orders instead charge the price of the list with the highest priority
+    value, so a sale price on a preferred list is ignored.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `POST /price-lists` `{"code": "SALE", "name": "Spring sale", "currency": "EUR", "priority": 1, "valid_from": "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `PUT /price-lists/SALE/prices/CHAIR-OAK` `{"unit_price": {"amount": "39.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'When `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination": "DE-EAST"}`'
+  actual_behavior: '`201`, line 1: `unit_price` 49.90, `subtotal` 99.80, `tax` 18.96, `gross` 118.76 EUR.'
+  expected_behavior: '`201`, line 1: `unit_price` 39.90, `subtotal` 79.80, `tax` 15.16, `gross` 94.96 EUR (SALE has priority
+    1, STANDARD 10). Once SALE is no longer in force, STANDARD applies again.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: Among the price lists in force for an item, the one with the highest priority value is chosen instead of the
+    lowest, so orders are charged the price of the less preferred list.
+  root_cause:
+    type: incorrect_computation
+    description: The list price is selected with max instead of min over (priority, price list code).
+  locations:
+    - file: src/order_fulfillment/domain/pricing/resolution.py
+      symbol: select_list_price
+      from_line: 30
+      to_line: 30
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/services/pricing.py
+    - src/order_fulfillment/services/price_cache.py
+    - src/order_fulfillment/domain/pricing
+    - src/order_fulfillment/persistence/pricing.py
+  expected_files:
+    - src/order_fulfillment/domain/pricing/resolution.py
+    - tests/api/test_orders_api.py
+    - tests/domain/pricing/test_resolution.py
+    - tests/services/test_pricing_cache.py
+    - tests/services/test_pricing_service.py
+  expected_symbols:
+    - select_list_price
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_prefers_lower_priority_value
+    - tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_prefers_lower_code_when_priorities_are_equal
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_cached_prices_still_follow_list_periods_as_time_passes
+    - tests/services/test_pricing_service.py::TestPriceOf::test_price_of_uses_preferred_list_while_it_is_in_force_and_base_list_afterwards
+    - tests/api/test_orders_api.py::test_post_orders_charges_the_price_of_the_list_with_the_lowest_priority_value
+  pass_to_pass_tests:
+    - tests/api/test_pricing_api.py::TestPriceEndpoints::test_put_price_returns_list_price_and_get_price_returns_it
+    - tests/api/test_pricing_api.py::TestPriceEndpoints::test_get_price_converts_with_exchange_rate_put_before
+    - tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_ignores_lists_in_other_currencies
+    - tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_ignores_lists_not_in_force_at_instant
+    - tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_returns_none_when_no_list_matches
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_freezes_quoted_prices_and_tax_into_a_placed_order
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_keeps_agreed_prices_when_list_price_changes_afterwards
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_repeated_price_lookup_is_served_from_cache
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_bundle_lookup_caches_bundle_prices_components_and_component_prices
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_quote_reuses_prices_cached_by_earlier_lookups
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_set_price_makes_new_price_visible_at_once_and_keeps_other_items_cached
+    - tests/services/test_pricing_service.py::TestPriceOf::test_price_of_ignores_list_that_starts_in_the_future
+    - tests/services/test_pricing_service.py::TestPriceOf::test_price_of_converts_base_price_with_stored_exchange_rate
+    - tests/services/test_pricing_service.py::TestPriceOf::test_price_of_raises_missing_exchange_rate_when_no_rate_is_stored
+    - tests/services/test_pricing_service.py::TestPriceOf::test_price_of_sums_components_for_bundle_without_own_price
+    - tests/services/test_pricing_service.py::TestPriceOf::test_price_of_raises_missing_price_when_variant_has_no_price
+    - tests/services/test_pricing_service.py::TestPriceOf::test_price_of_raises_for_unknown_item_and_invalid_currency
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/pricing/resolution.py
+    - tests/api/test_orders_api.py
+    - tests/domain/pricing/test_resolution.py
+    - tests/services/test_pricing_cache.py
+    - tests/services/test_pricing_service.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

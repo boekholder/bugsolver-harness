@@ -1,0 +1,111 @@
+{
+  "task_id": "ofs-price-list-priority",
+  "ok": true,
+  "validated_at": "2027-01-02T15:23:24+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1382,
+      "failed": 5
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 5
+    },
+    "select-p2p": {
+      "passed": 17
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.domain.pricing.test_resolution.TestSelectListPrice::test_select_list_price_prefers_lower_priority_value",
+    "tests.domain.pricing.test_resolution.TestSelectListPrice::test_select_list_price_prefers_lower_code_when_priorities_are_equal",
+    "tests.services.test_pricing_cache.TestCacheHits::test_cached_prices_still_follow_list_periods_as_time_passes",
+    "tests.services.test_pricing_service.TestPriceOf::test_price_of_uses_preferred_list_while_it_is_in_force_and_base_list_afterwards",
+    "tests.api.test_orders_api::test_post_orders_charges_the_price_of_the_list_with_the_lowest_priority_value"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_put_price_returns_list_price_and_get_price_returns_it",
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_get_price_converts_with_exchange_rate_put_before",
+    "tests.domain.pricing.test_resolution.TestSelectListPrice::test_select_list_price_ignores_lists_in_other_currencies",
+    "tests.domain.pricing.test_resolution.TestSelectListPrice::test_select_list_price_ignores_lists_not_in_force_at_instant",
+    "tests.domain.pricing.test_resolution.TestSelectListPrice::test_select_list_price_returns_none_when_no_list_matches",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_freezes_quoted_prices_and_tax_into_a_placed_order",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_keeps_agreed_prices_when_list_price_changes_afterwards",
+    "tests.services.test_pricing_cache.TestCacheHits::test_repeated_price_lookup_is_served_from_cache",
+    "tests.services.test_pricing_cache.TestCacheHits::test_bundle_lookup_caches_bundle_prices_components_and_component_prices",
+    "tests.services.test_pricing_cache.TestCacheHits::test_quote_reuses_prices_cached_by_earlier_lookups",
+    "tests.services.test_pricing_cache.TestInvalidation::test_set_price_makes_new_price_visible_at_once_and_keeps_other_items_cached",
+    "tests.services.test_pricing_service.TestPriceOf::test_price_of_ignores_list_that_starts_in_the_future",
+    "tests.services.test_pricing_service.TestPriceOf::test_price_of_converts_base_price_with_stored_exchange_rate",
+    "tests.services.test_pricing_service.TestPriceOf::test_price_of_raises_missing_exchange_rate_when_no_rate_is_stored",
+    "tests.services.test_pricing_service.TestPriceOf::test_price_of_sums_components_for_bundle_without_own_price",
+    "tests.services.test_pricing_service.TestPriceOf::test_price_of_raises_missing_price_when_variant_has_no_price",
+    "tests.services.test_pricing_service.TestPriceOf::test_price_of_raises_for_unknown_item_and_invalid_currency"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "726364586ef21db226636b59f72c75f26225b293f2f236cc6b9d0fc5d908259f",
+      "test_patch": "7bc5239f0268459aaeb8330d6403197f360eccac257ed39649267a42494e8289",
+      "gold_patch": "6ba7a40945fb121f11690c82f3fc7ba09cde2c0748dea04bdb10751e99c1200f"
+    },
+    "fail_to_pass_tests": [
+      "tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_prefers_lower_priority_value",
+      "tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_prefers_lower_code_when_priorities_are_equal",
+      "tests/services/test_pricing_cache.py::TestCacheHits::test_cached_prices_still_follow_list_periods_as_time_passes",
+      "tests/services/test_pricing_service.py::TestPriceOf::test_price_of_uses_preferred_list_while_it_is_in_force_and_base_list_afterwards",
+      "tests/api/test_orders_api.py::test_post_orders_charges_the_price_of_the_list_with_the_lowest_priority_value"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_put_price_returns_list_price_and_get_price_returns_it",
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_get_price_converts_with_exchange_rate_put_before",
+      "tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_ignores_lists_in_other_currencies",
+      "tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_ignores_lists_not_in_force_at_instant",
+      "tests/domain/pricing/test_resolution.py::TestSelectListPrice::test_select_list_price_returns_none_when_no_list_matches",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_freezes_quoted_prices_and_tax_into_a_placed_order",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_keeps_agreed_prices_when_list_price_changes_afterwards",
+      "tests/services/test_pricing_cache.py::TestCacheHits::test_repeated_price_lookup_is_served_from_cache",
+      "tests/services/test_pricing_cache.py::TestCacheHits::test_bundle_lookup_caches_bundle_prices_components_and_component_prices",
+      "tests/services/test_pricing_cache.py::TestCacheHits::test_quote_reuses_prices_cached_by_earlier_lookups",
+      "tests/services/test_pricing_cache.py::TestInvalidation::test_set_price_makes_new_price_visible_at_once_and_keeps_other_items_cached",
+      "tests/services/test_pricing_service.py::TestPriceOf::test_price_of_ignores_list_that_starts_in_the_future",
+      "tests/services/test_pricing_service.py::TestPriceOf::test_price_of_converts_base_price_with_stored_exchange_rate",
+      "tests/services/test_pricing_service.py::TestPriceOf::test_price_of_raises_missing_exchange_rate_when_no_rate_is_stored",
+      "tests/services/test_pricing_service.py::TestPriceOf::test_price_of_sums_components_for_bundle_without_own_price",
+      "tests/services/test_pricing_service.py::TestPriceOf::test_price_of_raises_missing_price_when_variant_has_no_price",
+      "tests/services/test_pricing_service.py::TestPriceOf::test_price_of_raises_for_unknown_item_and_invalid_currency"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

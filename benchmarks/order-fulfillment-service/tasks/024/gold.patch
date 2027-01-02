@@ -1,0 +1,15 @@
+diff --git a/src/order_fulfillment/services/pricing.py b/src/order_fulfillment/services/pricing.py
+index bd47c09..c61121d 100644
+--- a/src/order_fulfillment/services/pricing.py
++++ b/src/order_fulfillment/services/pricing.py
+@@ -200,7 +200,9 @@ class PricingService:
+         if event.event_type == catalog_events.BUNDLE_CHANGED:
+             self._cache.forget_components(event.aggregate_id)
+         elif event.event_type == pricing_events.PRICE_CHANGED:
+-            self._cache.forget_prices(event.aggregate_id)
++            sku = event.payload["sku"]
++            assert isinstance(sku, str)
++            self._cache.forget_prices(sku)
+ 
+     def _require_currency(self, currency: str) -> None:
+         if not is_valid_currency(currency):

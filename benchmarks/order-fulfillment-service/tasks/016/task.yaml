@@ -1,0 +1,140 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-delivered-too-early
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: An order counts as delivered once its first parcel arrives.
+  category: state_management
+  tags:
+    - shipping
+    - wrong_quantifier
+  difficulty_dimensions:
+    localization: medium
+    observability: high
+    repair: low
+    overall: medium
+  symptom_trap: false
+
+problem:
+  error_desc: An order that was shipped in several parcels is delivered only when every one of its parcels has been delivered.
+    It is marked delivered as soon as the first parcel arrives, while another parcel is still on its way.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /products` `{"code": "LAMP", "name": "Lamp", "category_code": "FURNITURE", "attribute_names": []}`'
+    - 'And `POST /products/LAMP/variants` `{"sku": "LAMP-BRASS", "attributes": {}, "weight_grams": 1800, "dimensions": {"length_mm":
+      300, "width_mm": 300, "height_mm": 600}}`'
+    - 'And `PUT /price-lists/STANDARD/prices/LAMP-BRASS` `{"unit_price": {"amount": "30.00", "currency": "EUR"}}`'
+    - 'And `PUT /warehouses/WH-NORTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+    - 'And `PUT /shipping/tariff` `{"brackets": [{"max_grams": 10000, "price": {"amount": "5.90", "currency": "EUR"}}, {"max_grams":
+      100000, "price": {"amount": "39.00", "currency": "EUR"}}]}`'
+    - 'And `POST /warehouses` `{"code": "WH-SOUTH", "name": "South", "priority": 2}`'
+    - 'And `POST /warehouses/WH-SOUTH/stock` `{"sku": "LAMP-BRASS", "quantity": 10}`'
+    - 'And `PUT /warehouses/WH-SOUTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}, {"sku": "LAMP-BRASS", "quantity": 1}], "currency":
+      "EUR", "destination": "DE-EAST"}` → `ord-000001`'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_visa"}`, header `Idempotency-Key: pay-key-1`'
+    - 'And `POST /orders/ord-000001/shipments` `{"warehouse_code": "WH-NORTH"}` → `shp-000001`'
+    - 'And `POST /orders/ord-000001/shipments` `{"warehouse_code": "WH-SOUTH"}` → `shp-000002`'
+    - And `POST /shipments/shp-000001/deliver`
+    - When `GET /orders/ord-000001`
+  actual_behavior: '`200`, `status` `DELIVERED`, `allowed_actions` `[]`.'
+  expected_behavior: '`200`, `status` `SHIPPED`, `allowed_actions` `["DELIVER"]`; the order becomes `DELIVERED` when `shp-000002`
+    is delivered as well.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: An order shipped in several parcels is marked delivered as soon as any of its parcels is delivered instead
+    of when all of them are.
+  root_cause:
+    type: incorrect_condition
+    description: The delivery check uses any(...) instead of all(...) over the parcels of the order.
+  locations:
+    - file: src/order_fulfillment/services/shipments.py
+      symbol: ShipmentService.deliver
+      from_line: 88
+      to_line: 88
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/domain/orders
+    - src/order_fulfillment/api/shipments.py
+    - src/order_fulfillment/domain/shipping
+    - src/order_fulfillment/persistence/shipments.py
+  expected_files:
+    - src/order_fulfillment/services/shipments.py
+    - tests/api/test_shipping_api.py
+    - tests/services/test_shipments.py
+  expected_symbols:
+    - ShipmentService.deliver
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_deliver_marks_parcel_delivered_and_the_order_once_every_parcel_is_in
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_shipped_order_while_another_parcel_is_still_on_its_way
+  pass_to_pass_tests:
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipping_plan_lists_one_parcel_per_warehouse
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_returns_201_with_the_dispatched_parcel
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_moves_the_order_to_partially_shipped_and_shows_shipped_parts
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_returns_409_when_the_warehouse_has_shipped_already
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_returns_409_when_the_order_is_not_paid
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipment_returns_404_when_shipment_is_unknown
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_deliver_returns_409_when_parcel_was_delivered_already
+    - tests/domain/orders/test_model.py::TestTransitions::test_mark_delivered_moves_shipped_order_to_delivered
+    - tests/domain/orders/test_model.py::TestTransitions::test_mark_delivered_is_rejected_when_order_is_only_partially_shipped
+    - tests/domain/shipping/test_model.py::test_deliver_marks_parcel_delivered_at_the_given_time_and_keeps_the_rest
+    - tests/domain/shipping/test_model.py::test_deliver_is_rejected_when_parcel_was_delivered_already
+    - tests/domain/shipping/test_model.py::test_shipment_delivered_happens_at_delivery_and_names_the_promised_date
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_records_the_arrival_and_writes_delivered_event
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_partially_shipped_order_while_units_are_still_in_the_warehouse
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_of_the_last_parcel_marks_the_order_delivered
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_keeps_a_cancelled_order_cancelled
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_is_rejected_and_writes_nothing_when_parcel_was_delivered_already
+    - tests/services/test_shipments.py::TestDeliver::test_deliver_raises_not_found_when_shipment_is_unknown
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/services/shipments.py
+    - tests/api/test_shipping_api.py
+    - tests/services/test_shipments.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

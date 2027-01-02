@@ -1,0 +1,187 @@
+diff --git a/tests/api/test_outbox_api.py b/tests/api/test_outbox_api.py
+index 2d7e36c..9a1d5f1 100644
+--- a/tests/api/test_outbox_api.py
++++ b/tests/api/test_outbox_api.py
+@@ -34,6 +34,21 @@ def add_event_for_unknown_order(connection: sqlite3.Connection) -> int:
+         )
+ 
+ 
++def test_post_dispatch_refunds_a_cancelled_paid_order_and_reports_what_it_did(client: TestClient) -> None:
++    payment = client.post(
++        "/orders/ord-000001/payments", json={"payment_token": "tok_visa"}, headers={"Idempotency-Key": "key-1"}
++    )
++    assert payment.status_code == 201
++    client.post("/orders/ord-000001/cancel")
++
++    response = client.post("/admin/outbox/dispatch")
++
++    assert response.status_code == 200
++    assert response.json() == {"dispatched": 6, "retrying": 0, "dead": 0, "deferred": 0}
++    refunded = client.get("/payments/pay-000001").json()
++    assert (refunded["status"], refunded["refunded"]) == ("REFUNDED", {"amount": "205.75", "currency": "EUR"})
++
++
+ def test_post_dispatch_reports_nothing_when_outbox_is_empty(client: TestClient) -> None:
+     assert client.post("/admin/outbox/dispatch").json() == {"dispatched": 0, "retrying": 0, "dead": 0, "deferred": 0}
+ 
+diff --git a/tests/events/test_handlers.py b/tests/events/test_handlers.py
+index 39efed3..9c20ccc 100644
+--- a/tests/events/test_handlers.py
++++ b/tests/events/test_handlers.py
+@@ -7,12 +7,17 @@ from order_fulfillment.api.app import Services, build_services
+ from order_fulfillment.domain.common import FixedClock, Money, SequentialIdGenerator
+ from order_fulfillment.domain.inventory import ReservationStatus, StockLevel
+ from order_fulfillment.domain.orders import CancellationReason, OrderStatus
++from order_fulfillment.domain.payments import PaymentStatus, RefundReason
++from order_fulfillment.events.dispatcher import DispatchReport
+ from order_fulfillment.events.handlers import subscriptions
++from order_fulfillment.persistence.outbox import OutboxRepository
+ from order_fulfillment.services.inventory import DEFAULT_RESERVATION_TTL
+ from order_fulfillment.services.pricing import PricingService
+ from tests.conftest import START
+ from tests.services.catalog_support import parts
++from tests.services.inventory_support import outbox_events
+ from tests.services.orders_support import count_rows, order_shop
++from tests.services.shipments_support import ORDER_ITEMS
+ 
+ 
+ def eur(cents: int) -> Money:
+@@ -45,6 +50,119 @@ def test_subscriptions_name_each_reaction_once_in_the_order_they_run(services: S
+     ]
+ 
+ 
++class TestCancelledOrderRefund:
++    def test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched(
++        self, services: Services, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        services.payments.capture("ord-000001", "tok_visa", "key-1")
++        services.orders.cancel_order("ord-000001")
++        assert services.payments.get_payment("pay-000001").status is PaymentStatus.CAPTURED
++        clock.advance(timedelta(minutes=1))
++
++        report = services.dispatcher.dispatch()
++
++        payment = services.payments.get_payment("pay-000001")
++        assert (payment.status, payment.refunded_total) == (PaymentStatus.REFUNDED, eur(20575))
++        assert payment.refunds[0].reason is RefundReason.ORDER_CANCELLED
++        assert report.dead == report.retrying == report.deferred == 0
++        assert OutboxRepository(connection).pending() == []
++
++    def test_cancellation_delivered_twice_refunds_only_once(
++        self, services: Services, connection: sqlite3.Connection
++    ) -> None:
++        services.payments.capture("ord-000001", "tok_visa", "key-1")
++        services.orders.cancel_order("ord-000001")
++        cancelled = next(e for e in outbox_events(connection) if e.event_type == "orders.order_cancelled")
++        wired = subscriptions(services.pricing, services.orders, services.payments)
++        [refund] = [s for s in wired if s.name == "payments.refund_cancelled_order"]
++
++        refund.handle(cancelled)
++        refund.handle(cancelled)
++
++        assert count_rows(connection, "refunds") == 1
++        assert services.payments.get_payment("pay-000001").refunded_total == eur(20575)
++
++    def test_partially_refunded_order_gets_only_the_rest_back_when_cancelled(self, services: Services) -> None:
++        services.payments.capture("ord-000001", "tok_visa", "key-1")
++        services.payments.refund("pay-000001", eur(4000), RefundReason.GOODWILL, "key-r1")
++        services.orders.cancel_order("ord-000001")
++
++        services.dispatcher.dispatch()
++
++        payment = services.payments.get_payment("pay-000001")
++        assert [refund.amount for refund in payment.refunds] == [eur(4000), eur(16575)]
++
++    def test_cancelling_an_unpaid_order_refunds_nothing(
++        self, services: Services, connection: sqlite3.Connection
++    ) -> None:
++        services.orders.cancel_order("ord-000001")
++
++        assert services.dispatcher.dispatch() == DispatchReport(dispatched=2)
++        assert count_rows(connection, "refunds") == 0
++
++
++@pytest.fixture
++def split_services(connection: sqlite3.Connection, clock: FixedClock) -> Services:
++    """``ord-000001`` to DE-SOUTH, paid as ``pay-000001`` (258.34 EUR), events dispatched, the clock an hour on.
++
++    Line 1 is 1 SET-PAIR (134.11 EUR), line 2 are 9 LAMP-BRASS (124.23 EUR). HAM holds 2 CHAIR-OAK-L and 9 LAMP-BRASS
++    for it, BER the 10th LAMP-BRASS; shipping HAM therefore ships line 1 completely and 8 lamps of line 2.
++    """
++    order_shop(connection, clock)
++    built = build_services(connection, clock, SequentialIdGenerator("res"))
++    built.orders.place_order(ORDER_ITEMS, "EUR", "DE-SOUTH")
++    built.payments.capture("ord-000001", "tok_visa", "key-1")
++    built.dispatcher.dispatch()
++    clock.advance(timedelta(hours=1))
++    return built
++
++
++class TestPartiallyShippedOrderRefund:
++    def test_cancelling_a_partially_shipped_order_refunds_only_the_unshipped_goods(
++        self, split_services: Services, connection: sqlite3.Connection
++    ) -> None:
++        split_services.shipments.ship("ord-000001", "HAM")
++        split_services.orders.cancel_order("ord-000001")
++
++        report = split_services.dispatcher.dispatch()
++
++        payment = split_services.payments.get_payment("pay-000001")
++        [refund] = payment.refunds
++        assert (refund.amount, refund.reason) == (eur(1380), RefundReason.ORDER_CANCELLED)
++        assert [(line.line_no, line.amount) for line in refund.lines] == [(1, eur(0)), (2, eur(1380))]
++        assert (payment.status, payment.refundable) == (PaymentStatus.PARTIALLY_REFUNDED, eur(24454))
++        assert report.dead == report.retrying == 0
++
++    def test_cancelling_a_partially_shipped_order_refunds_at_most_what_is_left_on_each_line(
++        self, split_services: Services
++    ) -> None:
++        split_services.payments.refund("pay-000001", eur(25000), RefundReason.GOODWILL, "key-r1")
++        split_services.shipments.ship("ord-000001", "HAM")
++        split_services.orders.cancel_order("ord-000001")
++
++        split_services.dispatcher.dispatch()
++
++        payment = split_services.payments.get_payment("pay-000001")
++        assert [line.amount for line in payment.refunds[0].lines] == [eur(12978), eur(12022)]
++        assert [line.amount for line in payment.refunds[1].lines] == [eur(0), eur(401)]
++        assert payment.refundable == eur(433)
++
++    def test_cancellation_of_a_partially_shipped_order_delivered_twice_refunds_only_once(
++        self, split_services: Services, connection: sqlite3.Connection
++    ) -> None:
++        split_services.shipments.ship("ord-000001", "HAM")
++        split_services.orders.cancel_order("ord-000001")
++        cancelled = next(e for e in outbox_events(connection) if e.event_type == "orders.order_cancelled")
++        wired = subscriptions(split_services.pricing, split_services.orders, split_services.payments)
++        [refund] = [s for s in wired if s.name == "payments.refund_cancelled_order"]
++
++        refund.handle(cancelled)
++        refund.handle(cancelled)
++
++        assert count_rows(connection, "refunds") == 1
++        assert split_services.payments.get_payment("pay-000001").refunded_total == eur(1380)
++
++
+ class TestExpiredReservation:
+     def test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched(
+         self, services: Services, connection: sqlite3.Connection, clock: FixedClock
+@@ -64,6 +182,18 @@ class TestExpiredReservation:
+         assert stock(services, "BER", "CHAIR-OAK-L") == StockLevel("BER", "CHAIR-OAK-L", on_hand=5, reserved=0)
+         assert count_rows(connection, "refunds") == 0
+ 
++    def test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is(
++        self, services: Services, clock: FixedClock
++    ) -> None:
++        clock.set(START + DEFAULT_RESERVATION_TTL)
++        services.inventory.expire_due_reservations()
++        cancelled = services.orders.cancel_order("ord-000001", CancellationReason.CUSTOMER_REQUEST)
++
++        report = services.dispatcher.dispatch()
++
++        assert report.dead == report.retrying == 0
++        assert services.orders.get_order("ord-000001") == cancelled
++
+     def test_paid_order_is_not_cancelled_however_long_shipping_takes(
+         self, services: Services, clock: FixedClock
+     ) -> None:

@@ -1,0 +1,109 @@
+{
+  "task_id": "ofs-expiry-after-customer-cancel",
+  "ok": true,
+  "validated_at": "2027-01-02T15:38:08+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1385,
+      "failed": 2
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 2
+    },
+    "select-p2p": {
+      "passed": 19
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.events.test_handlers.TestExpiredReservation::test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is",
+    "tests.services.test_order_lifecycle.TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_cancelled_order_unchanged"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_outbox_api::test_get_dead_lists_entries_that_failed_for_good",
+    "tests.events.test_dispatcher.TestRetry::test_domain_error_makes_the_entry_dead_at_once",
+    "tests.events.test_dispatcher.TestOrderPerAggregate::test_later_event_of_an_aggregate_waits_while_an_earlier_one_is_retrying",
+    "tests.events.test_dispatcher.TestOrderPerAggregate::test_dead_event_holds_back_later_events_of_its_aggregate_until_it_is_requeued",
+    "tests.events.test_handlers.TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched",
+    "tests.events.test_handlers.TestExpiredReservation::test_paid_order_is_not_cancelled_however_long_shipping_takes",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_releases_reservation_and_writes_released_then_cancelled_event",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_records_the_given_reason_for_a_paid_order",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_is_rejected_and_changes_nothing_when_order_is_already_cancelled",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_is_rejected_and_keeps_stock_reserved_when_order_has_already_shipped",
+    "tests.services.test_order_lifecycle.TestCancelOrder::test_cancel_order_raises_not_found_when_order_does_not_exist",
+    "tests.services.test_order_lifecycle.TestCancelForExpiredReservation::test_cancel_for_expired_reservation_cancels_order_still_awaiting_payment",
+    "tests.services.test_order_lifecycle.TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_paid_order_unchanged",
+    "tests.services.test_order_lifecycle.TestCancelForExpiredReservation::test_cancel_for_expired_reservation_raises_not_found_when_order_is_unknown"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "cfc640e8e2e10bd2209ce3be5d1cbb1b0c2268ad10169b6971fbc7162f215ae0",
+      "test_patch": "8805eba009aaf34b90eae2e5327b98ac5f2c636f6e5dbb0e93726d0a41810ff6",
+      "gold_patch": "98305c78d8c13c8fbba7e757e006402b077eec1ef1405bda88bcc0abc77e33c1"
+    },
+    "fail_to_pass_tests": [
+      "tests/events/test_handlers.py::TestExpiredReservation::test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is",
+      "tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_cancelled_order_unchanged"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_outbox_api.py::test_get_dead_lists_entries_that_failed_for_good",
+      "tests/events/test_dispatcher.py::TestRetry::test_domain_error_makes_the_entry_dead_at_once",
+      "tests/events/test_dispatcher.py::TestOrderPerAggregate::test_later_event_of_an_aggregate_waits_while_an_earlier_one_is_retrying",
+      "tests/events/test_dispatcher.py::TestOrderPerAggregate::test_dead_event_holds_back_later_events_of_its_aggregate_until_it_is_requeued",
+      "tests/events/test_handlers.py::TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched",
+      "tests/events/test_handlers.py::TestExpiredReservation::test_paid_order_is_not_cancelled_however_long_shipping_takes",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_releases_reservation_and_writes_released_then_cancelled_event",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_records_the_given_reason_for_a_paid_order",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_changes_nothing_when_order_is_already_cancelled",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_keeps_stock_reserved_when_order_has_already_shipped",
+      "tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_raises_not_found_when_order_does_not_exist",
+      "tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_cancels_order_still_awaiting_payment",
+      "tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_paid_order_unchanged",
+      "tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_raises_not_found_when_order_is_unknown"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

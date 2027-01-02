@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/pricing/quote.py b/src/order_fulfillment/domain/pricing/quote.py
+index 50fcd21..8c643c5 100644
+--- a/src/order_fulfillment/domain/pricing/quote.py
++++ b/src/order_fulfillment/domain/pricing/quote.py
+@@ -141,7 +141,7 @@ def build_quote(
+     if order_total.is_zero():
+         shares = [Money.zero(currency)] * len(discounted)
+     else:
+-        shares = order_total.allocate([line_input.unit_price.cents for line_input, _, _ in discounted])
++        shares = order_total.allocate([remaining.cents for _, _, remaining in discounted])
+ 
+     lines = tuple(
+         QuoteLine(

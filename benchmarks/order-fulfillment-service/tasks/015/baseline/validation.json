@@ -1,0 +1,125 @@
+{
+  "task_id": "ofs-holidays-ignored",
+  "ok": true,
+  "validated_at": "2027-01-02T15:29:59+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1385,
+      "failed": 2
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 2
+    },
+    "select-p2p": {
+      "passed": 27
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.services.test_shipping_service.TestPlanParcel::test_plan_parcel_skips_holidays_when_parcel_is_handed_over_before_easter",
+    "tests.api.test_shipping_api.TestShipmentEndpoints::test_post_shipment_promises_delivery_after_a_holiday"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_post_holiday_returns_201_and_rejects_the_same_day_twice",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day0-True]",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day1-True]",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day2-False]",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day3-False]",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day4-False]",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day5-True]",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_next_business_day_moves_from_friday_over_the_weekend_to_monday",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_next_business_day_skips_holidays_and_the_weekend_between_them",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_next_business_day_is_the_following_day_within_the_week",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_add_business_days_returns_the_day_itself_for_zero",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_add_business_days_counts_only_working_days",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_add_business_days_skips_easter_holidays",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_add_business_days_rejects_a_negative_count",
+    "tests.domain.shipping.test_calendar.TestBusinessDays::test_holiday_raises_invalid_setup_when_name_is_blank",
+    "tests.domain.shipping.test_calendar.TestDispatchDate::test_dispatch_date_moves_a_parcel_ready_on_a_holiday_to_the_next_business_day",
+    "tests.domain.shipping.test_calendar::test_add_business_days_lands_on_a_business_day_after_exactly_count_business_days",
+    "tests.domain.shipping.test_calendar::test_dispatch_date_is_a_business_day_not_before_the_local_day",
+    "tests.domain.shipping.test_planning.TestPlanParcel::test_plan_parcel_prices_tariff_and_cheapest_route_and_schedules_delivery",
+    "tests.domain.shipping.test_planning.TestPlanParcel::test_plan_parcel_lists_items_by_sku",
+    "tests.domain.shipping.test_planning.TestPlanParcel::test_plan_parcel_counts_delivery_days_from_the_dispatch_date_and_skips_holidays",
+    "tests.domain.shipping.test_planning.TestPlanParcel::test_plan_parcel_needs_only_the_last_mile_when_zone_is_at_the_origin_hub",
+    "tests.domain.shipping.test_planning.TestPlanParcel::test_plan_parcel_raises_parcel_too_heavy_when_chargeable_weight_exceeds_the_tariff",
+    "tests.domain.shipping.test_planning.TestPlanParcel::test_plan_parcel_raises_no_route_when_zone_hub_cannot_be_reached",
+    "tests.services.test_shipping_service.TestTariffAndHolidays::test_add_holiday_stores_holiday_and_lists_holidays_by_day",
+    "tests.services.test_shipping_service.TestTariffAndHolidays::test_add_holiday_raises_duplicate_when_day_is_a_holiday_already",
+    "tests.services.test_shipping_service.TestPlanParcel::test_plan_parcel_uses_catalog_weights_and_dimensions"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "45e5dbf64cd89ba6a3a9761e7a501fc12e6c64e060a8f90f5fc3791c11468047",
+      "test_patch": "676bdd0b398d648ab9630c50f4ac09fbbc4f7dd42149327d5811b3d39f3cf05c",
+      "gold_patch": "d6b81cdd36a2c74b206c36a62b523c3c8ff14a856dd19c62bc605c733172979b"
+    },
+    "fail_to_pass_tests": [
+      "tests/services/test_shipping_service.py::TestPlanParcel::test_plan_parcel_skips_holidays_when_parcel_is_handed_over_before_easter",
+      "tests/api/test_shipping_api.py::TestShipmentEndpoints::test_post_shipment_promises_delivery_after_a_holiday"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_post_holiday_returns_201_and_rejects_the_same_day_twice",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day0-True]",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day1-True]",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day2-False]",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day3-False]",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day4-False]",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_is_business_day_is_true_from_monday_to_friday_except_holidays[day5-True]",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_next_business_day_moves_from_friday_over_the_weekend_to_monday",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_next_business_day_skips_holidays_and_the_weekend_between_them",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_next_business_day_is_the_following_day_within_the_week",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_add_business_days_returns_the_day_itself_for_zero",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_add_business_days_counts_only_working_days",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_add_business_days_skips_easter_holidays",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_add_business_days_rejects_a_negative_count",
+      "tests/domain/shipping/test_calendar.py::TestBusinessDays::test_holiday_raises_invalid_setup_when_name_is_blank",
+      "tests/domain/shipping/test_calendar.py::TestDispatchDate::test_dispatch_date_moves_a_parcel_ready_on_a_holiday_to_the_next_business_day",
+      "tests/domain/shipping/test_calendar.py::test_add_business_days_lands_on_a_business_day_after_exactly_count_business_days",
+      "tests/domain/shipping/test_calendar.py::test_dispatch_date_is_a_business_day_not_before_the_local_day",
+      "tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_prices_tariff_and_cheapest_route_and_schedules_delivery",
+      "tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_lists_items_by_sku",
+      "tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_counts_delivery_days_from_the_dispatch_date_and_skips_holidays",
+      "tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_needs_only_the_last_mile_when_zone_is_at_the_origin_hub",
+      "tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_raises_parcel_too_heavy_when_chargeable_weight_exceeds_the_tariff",
+      "tests/domain/shipping/test_planning.py::TestPlanParcel::test_plan_parcel_raises_no_route_when_zone_hub_cannot_be_reached",
+      "tests/services/test_shipping_service.py::TestTariffAndHolidays::test_add_holiday_stores_holiday_and_lists_holidays_by_day",
+      "tests/services/test_shipping_service.py::TestTariffAndHolidays::test_add_holiday_raises_duplicate_when_day_is_a_holiday_already",
+      "tests/services/test_shipping_service.py::TestPlanParcel::test_plan_parcel_uses_catalog_weights_and_dimensions"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

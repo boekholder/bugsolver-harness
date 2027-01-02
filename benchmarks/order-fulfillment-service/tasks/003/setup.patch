@@ -1,0 +1,89 @@
+diff --git a/src/order_fulfillment/domain/shipping/parcel.py b/src/order_fulfillment/domain/shipping/parcel.py
+index 6b3a526..92983de 100644
+--- a/src/order_fulfillment/domain/shipping/parcel.py
++++ b/src/order_fulfillment/domain/shipping/parcel.py
+@@ -91,6 +91,6 @@ def parse_tariff(brackets: Sequence[WeightBracket], currency: str) -> Tariff:
+     for lighter, heavier in pairwise(ordered):
+         if lighter.max_grams == heavier.max_grams:
+             raise InvalidShippingSetupError(f"weight limit {lighter.max_grams} g appears more than once")
+-        if heavier.price < lighter.price:
++        if heavier.price <= lighter.price:
+             raise InvalidShippingSetupError(f"the bracket up to {heavier.max_grams} g is cheaper than a lighter one")
+     return Tariff(tuple(ordered))
+diff --git a/tests/api/test_shipping_api.py b/tests/api/test_shipping_api.py
+index 472ae48..3978980 100644
+--- a/tests/api/test_shipping_api.py
++++ b/tests/api/test_shipping_api.py
+@@ -160,18 +160,6 @@ class TestNetworkEndpoints:
+         assert (response.status_code, response.json()["error"]) == (422, "invalid_shipping_setup")
+         assert client.get("/shipping/tariff").json()["brackets"][0] == {"max_grams": 2000, "price": money("4.90")}
+ 
+-    def test_put_tariff_accepts_neighbouring_brackets_with_the_same_price(self, client: TestClient) -> None:
+-        brackets = [
+-            {"max_grams": 5000, "price": money("6.90")},
+-            {"max_grams": 20000, "price": money("6.90")},
+-            {"max_grams": 40000, "price": money("24.90")},
+-        ]
+-
+-        response = client.put("/shipping/tariff", json={"brackets": brackets})
+-
+-        assert (response.status_code, response.json()) == (200, {"brackets": brackets})
+-        assert client.get("/shipping/tariff").json() == {"brackets": brackets}
+-
+     def test_put_tariff_keeps_bracket_prices_to_the_cent(self, client: TestClient) -> None:
+         brackets = [{"max_grams": 2000, "price": money("1.15")}, {"max_grams": 10000, "price": money("8.90")}]
+ 
+diff --git a/tests/domain/shipping/test_parcel.py b/tests/domain/shipping/test_parcel.py
+index e8d0a45..baeada5 100644
+--- a/tests/domain/shipping/test_parcel.py
++++ b/tests/domain/shipping/test_parcel.py
+@@ -1,6 +1,4 @@
+ import pytest
+-from hypothesis import given
+-from hypothesis import strategies as st
+ 
+ from order_fulfillment.domain.common import Money
+ from order_fulfillment.domain.shipping import (
+@@ -9,7 +7,6 @@ from order_fulfillment.domain.shipping import (
+     PackedUnit,
+     ParcelTooHeavyError,
+     ParcelWeight,
+-    Tariff,
+     WeightBracket,
+     parse_tariff,
+     weigh,
+@@ -75,11 +72,6 @@ class TestTariff:
+ 
+         assert (raised.value.chargeable_grams, raised.value.max_grams) == (31501, 31500)
+ 
+-    def test_parse_tariff_accepts_equal_prices_for_neighbouring_brackets(self) -> None:
+-        tariff = parse_tariff([WeightBracket(1000, eur(500)), WeightBracket(2000, eur(500))], "EUR")
+-
+-        assert tariff == Tariff((WeightBracket(1000, eur(500)), WeightBracket(2000, eur(500))))
+-
+     def test_parse_tariff_accepts_a_free_bracket(self) -> None:
+         assert parse_tariff([WeightBracket(1000, eur(0))], "EUR").price_for(1000) == eur(0)
+ 
+@@ -100,22 +92,3 @@ class TestTariff:
+     ) -> None:
+         with pytest.raises(InvalidShippingSetupError, match=message):
+             parse_tariff(brackets, "EUR")
+-
+-
+-@given(
+-    limits=st.lists(st.integers(1, 50_000), min_size=1, max_size=6, unique=True),
+-    steps=st.lists(st.integers(0, 500), min_size=6, max_size=6),
+-    lighter=st.integers(1, 50_000),
+-    heavier=st.integers(1, 50_000),
+-)
+-def test_price_for_never_charges_a_heavier_parcel_less(
+-    limits: list[int], steps: list[int], lighter: int, heavier: int
+-) -> None:
+-    ordered = sorted(limits)
+-    prices = [sum(steps[: index + 1]) for index in range(len(ordered))]
+-    tariff = parse_tariff([WeightBracket(g, eur(p)) for g, p in zip(ordered, prices, strict=False)], "EUR")
+-    lighter, heavier = sorted((lighter, heavier))
+-    if heavier > tariff.max_grams:
+-        return
+-
+-    assert tariff.price_for(lighter) <= tariff.price_for(heavier)

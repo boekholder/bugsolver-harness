@@ -1,0 +1,62 @@
+diff --git a/src/order_fulfillment/services/shipments.py b/src/order_fulfillment/services/shipments.py
+index 76ec4b7..e3d6b01 100644
+--- a/src/order_fulfillment/services/shipments.py
++++ b/src/order_fulfillment/services/shipments.py
+@@ -85,7 +85,7 @@ class ShipmentService:
+             self._outbox.append(shipping_events.shipment_delivered(delivered))
+             order = self._orders.get_order(delivered.order_id)
+             parcels = self._shipments.for_order(order.id)
+-            if order.status is OrderStatus.SHIPPED and all(p.status is ShipmentStatus.DELIVERED for p in parcels):
++            if order.status is OrderStatus.SHIPPED and any(p.status is ShipmentStatus.DELIVERED for p in parcels):
+                 self._orders.mark_delivered_within_transaction(order.id)
+         return delivered
+ 
+diff --git a/tests/api/test_shipping_api.py b/tests/api/test_shipping_api.py
+index 472ae48..8064719 100644
+--- a/tests/api/test_shipping_api.py
++++ b/tests/api/test_shipping_api.py
+@@ -296,21 +296,6 @@ class TestShipmentEndpoints:
+ 
+         assert (response.status_code, response.json()["error"]) == (404, "shipment_not_found")
+ 
+-    def test_post_deliver_marks_parcel_delivered_and_the_order_once_every_parcel_is_in(
+-        self, client: TestClient, clock: FixedClock
+-    ) -> None:
+-        ship(client, "HAM")
+-        ship(client, "BER")
+-        clock.set(START + timedelta(days=3, hours=2, minutes=30))
+-
+-        first = client.post("/shipments/shp-000001/deliver")
+-        assert client.get("/orders/ord-000001").json()["status"] == "SHIPPED"
+-        client.post("/shipments/shp-000002/deliver")
+-
+-        assert first.status_code == 200
+-        assert first.json() == {**ham_shipment(), "status": "DELIVERED", "delivered_at": DELIVERED_AT}
+-        assert client.get("/orders/ord-000001").json()["status"] == "DELIVERED"
+-
+     def test_post_deliver_returns_409_when_parcel_was_delivered_already(self, client: TestClient) -> None:
+         ship(client, "HAM")
+         client.post("/shipments/shp-000001/deliver")
+diff --git a/tests/services/test_shipments.py b/tests/services/test_shipments.py
+index 5244d39..ecfb786 100644
+--- a/tests/services/test_shipments.py
++++ b/tests/services/test_shipments.py
+@@ -260,18 +260,6 @@ class TestDeliver:
+ 
+         assert shop.orders.get_order("ord-000001").status is OrderStatus.PARTIALLY_SHIPPED
+ 
+-    def test_deliver_keeps_shipped_order_while_another_parcel_is_still_on_its_way(
+-        self, connection: sqlite3.Connection, clock: FixedClock
+-    ) -> None:
+-        shop = shipment_shop(connection, clock)
+-        shop.shipments.ship("ord-000001", "HAM")
+-        shop.shipments.ship("ord-000001", "BER")
+-        clock.set(DELIVERED_AT)
+-
+-        shop.shipments.deliver("shp-000002")
+-
+-        assert shop.orders.get_order("ord-000001").status is OrderStatus.SHIPPED
+-
+     def test_deliver_of_the_last_parcel_marks_the_order_delivered(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

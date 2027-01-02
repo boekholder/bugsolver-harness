@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/services/shipments.py b/src/order_fulfillment/services/shipments.py
+index e3d6b01..76ec4b7 100644
+--- a/src/order_fulfillment/services/shipments.py
++++ b/src/order_fulfillment/services/shipments.py
+@@ -85,7 +85,7 @@ class ShipmentService:
+             self._outbox.append(shipping_events.shipment_delivered(delivered))
+             order = self._orders.get_order(delivered.order_id)
+             parcels = self._shipments.for_order(order.id)
+-            if order.status is OrderStatus.SHIPPED and any(p.status is ShipmentStatus.DELIVERED for p in parcels):
++            if order.status is OrderStatus.SHIPPED and all(p.status is ShipmentStatus.DELIVERED for p in parcels):
+                 self._orders.mark_delivered_within_transaction(order.id)
+         return delivered
+ 

@@ -1,0 +1,92 @@
+diff --git a/src/order_fulfillment/services/inventory.py b/src/order_fulfillment/services/inventory.py
+index 8e36098..63a21b5 100644
+--- a/src/order_fulfillment/services/inventory.py
++++ b/src/order_fulfillment/services/inventory.py
+@@ -91,7 +91,6 @@ class InventoryService:
+         self._require_transaction()
+         requested = requested_quantities(items)
+         now = self._clock.now()
+-        self._expire_due(now)
+         if self._reservations.holding_stock_for_order(order_ref) is not None:
+             raise DuplicateReservationError(order_ref)
+         lines = allocate(requested, self._stock.candidates_for(requested.keys()))
+diff --git a/tests/api/test_orders_api.py b/tests/api/test_orders_api.py
+index 8d84e10..a389143 100644
+--- a/tests/api/test_orders_api.py
++++ b/tests/api/test_orders_api.py
+@@ -1,5 +1,4 @@
+ import sqlite3
+-from datetime import timedelta
+ from typing import Any
+ 
+ import pytest
+@@ -150,19 +149,6 @@ def test_post_orders_charges_the_price_of_the_list_with_the_lowest_priority_valu
+     )
+ 
+ 
+-def test_post_orders_can_use_stock_of_a_reservation_that_has_expired(client: TestClient, clock: FixedClock) -> None:
+-    place(client, items=[{"sku": "CHAIR-ASH-M", "quantity": 6}], currency="EUR", destination="DE-EAST")
+-    clock.advance(timedelta(minutes=20))
+-
+-    second = place(client, items=[{"sku": "CHAIR-ASH-M", "quantity": 6}], currency="EUR", destination="DE-EAST")
+-
+-    assert (second["id"], second["reservation_id"]) == ("ord-000002", "res-000002")
+-    assert client.get("/reservations/res-000001").json()["status"] == "EXPIRED"
+-    assert client.get("/stock/CHAIR-ASH-M").json()["levels"] == [
+-        {"warehouse_code": "HAM", "sku": "CHAIR-ASH-M", "on_hand": 6, "reserved": 6, "available": 0}
+-    ]
+-
+-
+ def test_post_orders_returns_409_when_a_bundle_contains_a_discontinued_variant(client: TestClient) -> None:
+     assert client.post("/items/LAMP-BRASS/discontinue").status_code == 200
+ 
+diff --git a/tests/services/test_inventory_service.py b/tests/services/test_inventory_service.py
+index 82b108c..159595e 100644
+--- a/tests/services/test_inventory_service.py
++++ b/tests/services/test_inventory_service.py
+@@ -251,20 +251,6 @@ class TestReserve:
+         with pytest.raises(InvalidReservationRequestError):
+             stocked_service(connection, clock).reserve("ord-1", [])
+ 
+-    def test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again(
+-        self, connection: sqlite3.Connection, clock: FixedClock
+-    ) -> None:
+-        service = stocked_service(connection, clock)
+-        stale = service.reserve("ord-1", items(TABLE=4))
+-        clock.advance(TTL)
+-
+-        fresh = service.reserve("ord-2", items(TABLE=3))
+-
+-        assert service.get_reservation(stale.id).status is ReservationStatus.EXPIRED
+-        assert fresh.lines == (ReservationLine("TABLE", "HAM", 3),)
+-        assert level(service, "HAM", "TABLE").reserved == 3
+-        assert outbox_types(connection)[-2:] == ["inventory.reservation_expired", "inventory.stock_reserved"]
+-
+     def test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_order_placement.py b/tests/services/test_order_placement.py
+index db0dae1..807bf52 100644
+--- a/tests/services/test_order_placement.py
++++ b/tests/services/test_order_placement.py
+@@ -166,20 +166,6 @@ class TestPlaceOrder:
+         assert level(shop.inventory, "BER", "LAMP-BRASS") == StockLevel("BER", "LAMP-BRASS", on_hand=4, reserved=0)
+         assert outbox_types(connection) == events_before
+ 
+-    def test_place_order_frees_stock_of_due_reservations_before_reserving(
+-        self, connection: sqlite3.Connection, clock: FixedClock
+-    ) -> None:
+-        shop = order_shop(connection, clock)
+-        first = shop.orders.place_order([("CHAIR-OAK-L", 13)], "EUR", "DE-EAST")
+-        clock.advance(TTL)
+-
+-        second = shop.orders.place_order([("CHAIR-OAK-L", 5)], "EUR", "DE-EAST")
+-
+-        assert shop.inventory.get_reservation(first.reservation_id).status is ReservationStatus.EXPIRED
+-        assert shop.inventory.get_reservation(second.reservation_id).lines == (
+-            ReservationLine("CHAIR-OAK-L", "BER", 5),
+-        )
+-
+     def test_place_order_leaves_no_reservation_behind_when_storing_the_order_fails(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

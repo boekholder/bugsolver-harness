@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/services/payments.py b/src/order_fulfillment/services/payments.py
+index 676fb4e..092905c 100644
+--- a/src/order_fulfillment/services/payments.py
++++ b/src/order_fulfillment/services/payments.py
+@@ -105,7 +105,7 @@ class PaymentService:
+                 return payment
+             order = self._orders.get_order(order_id)
+             amounts = {
+-                line.line_no: line.unshipped_value
++                line.line_no: min(line.unshipped_value, payment.refundable_for_line(line.line_no))
+                 for line in order.lines
+             }
+             if all(amount.is_zero() for amount in amounts.values()):

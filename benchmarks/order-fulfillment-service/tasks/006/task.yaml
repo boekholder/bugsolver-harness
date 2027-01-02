@@ -1,0 +1,129 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-discount-hundred-percent
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A 100 % discount cannot be defined.
+  category: validation
+  tags:
+    - pricing
+    - off_by_one_boundary
+  difficulty_dimensions:
+    localization: low
+    observability: low
+    repair: low
+    overall: low
+  symptom_trap: false
+
+problem:
+  error_desc: Percentage discounts may take off anything from 0.01 % up to and including 100 % (e.g. a coupon for a free first
+    order). Defining a percentage discount of 100 % is rejected.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'When `POST /discounts` `{"code": "WELCOME-FREE", "name": "First order free", "scope": "ORDER", "kind": "PERCENTAGE",
+      "percent_bp": 10000, "coupon_code": "FIRSTFREE", "valid_from": "2026-01-01T00:00:00Z"}`'
+  actual_behavior: '`422` `{"error": "invalid_discount", "message": "percentage must be between 1 and 10000 basis points,
+    got 10000"}`'
+  expected_behavior: '`201`, the rule is returned as sent (`percent_bp` 10000, `coupon_code` FIRSTFREE, defaults for the other
+    fields). A percentage of 10001 basis points is still rejected with `422 invalid_discount`.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The validation of percentage discounts treats 100 % (10000 basis points) as out of range.
+  root_cause:
+    type: incorrect_condition
+    description: The upper bound of the percentage check is exclusive (<) instead of inclusive (<=).
+  locations:
+    - file: src/order_fulfillment/domain/pricing/discounts.py
+      symbol: DiscountRule._check_value
+      from_line: 134
+      to_line: 134
+  related_components:
+    - src/order_fulfillment/api/pricing.py
+    - src/order_fulfillment/services/pricing.py
+    - src/order_fulfillment/domain/pricing
+    - src/order_fulfillment/persistence/pricing.py
+  expected_files:
+    - src/order_fulfillment/domain/pricing/discounts.py
+    - tests/api/test_pricing_api.py
+    - tests/domain/pricing/test_discounts.py
+    - tests/domain/pricing/test_quote.py
+  expected_symbols:
+    - DiscountRule._check_value
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 60
+  max_tokens: 2000000
+  timeout_s: 1800
+  max_model_calls: 80
+  max_tool_calls: 150
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_accepts_one_hundred_percent
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_rules_that_take_nothing_off_are_left_out
+    - tests/domain/pricing/test_discounts.py::TestBestCombination::test_best_combination_never_exceeds_base_and_beats_every_single_candidate
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount
+    - tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_accepts_one_hundred_percent
+  pass_to_pass_tests:
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides0]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides1]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides2]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides3]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides4]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides5]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides6]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides7]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides8]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides9]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides10]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides11]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides12]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides13]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_percentage_rule_raises_invalid_discount_when_a_field_is_invalid[overrides14]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides0]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides1]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides2]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides3]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_fixed_amount_rule_raises_invalid_discount_when_amount_settings_are_invalid[overrides4]
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_order_rule_accepts_a_minimum_subtotal_of_a_single_cent
+    - tests/domain/pricing/test_discounts.py::TestValidation::test_currency_comes_from_amount_or_minimum_subtotal_and_is_none_for_plain_percentages
+    - tests/domain/pricing/test_discounts.py::TestDiscountOn::test_percentage_discount_rounds_half_up[1264-126]
+    - tests/domain/pricing/test_discounts.py::TestDiscountOn::test_percentage_discount_rounds_half_up[1265-127]
+    - tests/domain/pricing/test_discounts.py::TestDiscountOn::test_percentage_discount_rounds_half_up[1266-127]
+    - tests/services/test_pricing_service.py::TestDiscounts::test_define_discount_persists_rule_and_get_discount_returns_it
+    - tests/services/test_pricing_service.py::TestDiscounts::test_define_discount_raises_duplicate_discount_when_code_exists
+    - tests/services/test_pricing_service.py::TestDiscounts::test_define_discount_raises_duplicate_coupon_when_coupon_is_used_by_another_rule
+    - tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_returns_201_and_get_returns_all_fields
+    - tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_keeps_target_percentage_minimum_quantity_and_end_of_an_item_rule
+    - tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_returns_422_with_domain_code_when_rule_is_inconsistent
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/pricing/discounts.py
+    - tests/api/test_pricing_api.py
+    - tests/domain/pricing/test_discounts.py
+    - tests/domain/pricing/test_quote.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

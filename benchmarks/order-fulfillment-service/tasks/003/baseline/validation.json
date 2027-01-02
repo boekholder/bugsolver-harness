@@ -1,0 +1,115 @@
+{
+  "task_id": "ofs-tariff-equal-price",
+  "ok": true,
+  "validated_at": "2027-01-02T15:15:50+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1384,
+      "failed": 3
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 3
+    },
+    "select-p2p": {
+      "passed": 21
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_accepts_equal_prices_for_neighbouring_brackets",
+    "tests.domain.shipping.test_parcel::test_price_for_never_charges_a_heavier_parcel_less",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_tariff_accepts_neighbouring_brackets_with_the_same_price"
+  ],
+  "pass_to_pass_ids": [
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_orders_brackets_by_weight",
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_accepts_a_free_bracket",
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets0-at least one weight bracket]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets1-positive integers]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets2-positive integers]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets3-must be in EUR]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets4-must not be negative]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets5-more than once]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets6-cheaper than a lighter one]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[1-490]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[2000-490]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[2001-890]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[10000-890]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[10001-1590]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[31500-1590]",
+    "tests.domain.shipping.test_parcel.TestTariff::test_price_for_raises_parcel_too_heavy_when_weight_exceeds_the_heaviest_bracket",
+    "tests.services.test_shipping_service.TestTariffAndHolidays::test_set_tariff_replaces_the_price_list_ordered_by_weight",
+    "tests.services.test_shipping_service.TestTariffAndHolidays::test_set_tariff_raises_invalid_setup_and_keeps_the_old_tariff_when_prices_are_in_another_currency",
+    "tests.services.test_shipping_service.TestPlanParcel::test_plan_parcel_raises_parcel_too_heavy_when_no_bracket_fits",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_tariff_replaces_the_brackets_and_get_returns_them_by_weight",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_tariff_returns_422_when_a_heavier_bracket_is_cheaper"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "aa32dbbb080019b71b5adc540270cfd4b62555e77e47cc35e28442a601bc7000",
+      "test_patch": "5979499bd427a70f1f6bcc6d0f82828dbe504cfc2c253f784fd38721a9d9be1d",
+      "gold_patch": "3f81d5cba958d7c76413d810b99f10e9542c64d3d84828e7ae399ca63128a34b"
+    },
+    "fail_to_pass_tests": [
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_accepts_equal_prices_for_neighbouring_brackets",
+      "tests/domain/shipping/test_parcel.py::test_price_for_never_charges_a_heavier_parcel_less",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_accepts_neighbouring_brackets_with_the_same_price"
+    ],
+    "pass_to_pass_tests": [
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_orders_brackets_by_weight",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_accepts_a_free_bracket",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets0-at least one weight bracket]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets1-positive integers]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets2-positive integers]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets3-must be in EUR]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets4-must not be negative]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets5-more than once]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_parse_tariff_raises_invalid_setup_when_brackets_break_a_rule[brackets6-cheaper than a lighter one]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[1-490]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[2000-490]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[2001-890]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[10000-890]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[10001-1590]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_uses_the_lightest_bracket_whose_limit_the_weight_does_not_exceed[31500-1590]",
+      "tests/domain/shipping/test_parcel.py::TestTariff::test_price_for_raises_parcel_too_heavy_when_weight_exceeds_the_heaviest_bracket",
+      "tests/services/test_shipping_service.py::TestTariffAndHolidays::test_set_tariff_replaces_the_price_list_ordered_by_weight",
+      "tests/services/test_shipping_service.py::TestTariffAndHolidays::test_set_tariff_raises_invalid_setup_and_keeps_the_old_tariff_when_prices_are_in_another_currency",
+      "tests/services/test_shipping_service.py::TestPlanParcel::test_plan_parcel_raises_parcel_too_heavy_when_no_bracket_fits",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_replaces_the_brackets_and_get_returns_them_by_weight",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_returns_422_when_a_heavier_bracket_is_cheaper"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

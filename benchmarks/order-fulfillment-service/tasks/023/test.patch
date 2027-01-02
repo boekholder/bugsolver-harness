@@ -1,0 +1,56 @@
+diff --git a/tests/api/test_orders_api.py b/tests/api/test_orders_api.py
+index 23fd219..8d84e10 100644
+--- a/tests/api/test_orders_api.py
++++ b/tests/api/test_orders_api.py
+@@ -284,6 +284,30 @@ def test_cancel_order_frees_the_stock_of_a_paid_order(client: TestClient) -> Non
+     assert client.get("/stock/LAMP-BRASS").json()["total_available"] == 13
+ 
+ 
++def test_post_orders_gives_stacked_discounts_when_together_they_take_more_than_an_exclusive_one(
++    client: TestClient,
++) -> None:
++    rules = [
++        {"code": "OAK-10", "scope": "ITEM", "target": "CHAIR-OAK-L", "percent_bp": 1000},
++        {"code": "FURNITURE-8", "scope": "CATEGORY", "target": "FURNITURE", "percent_bp": 800, "priority": 1},
++        {"code": "CLEARANCE-15", "scope": "ITEM", "target": "CHAIR-OAK-L", "percent_bp": 1500, "exclusive": True},
++    ]
++    for rule in rules:
++        body = {"name": str(rule["code"]).title(), "kind": "PERCENTAGE", "valid_from": PLACED_AT, **rule}
++        assert client.post("/discounts", json=body).status_code == 201
++
++    order = place(client, items=[{"sku": "CHAIR-OAK-L", "quantity": 2}], currency="EUR", destination="DE-EAST")
++
++    line = order["lines"][0]
++    assert (line["subtotal"], line["discount"], line["net"], line["tax"], line["gross"]) == (
++        money("99.80"),
++        money("17.17"),
++        money("82.63"),
++        money("15.70"),
++        money("98.33"),
++    )
++
++
+ def test_post_orders_gives_the_odd_cent_of_an_order_discount_to_the_first_of_two_equal_lines(
+     client: TestClient,
+ ) -> None:
+diff --git a/tests/domain/pricing/test_discounts.py b/tests/domain/pricing/test_discounts.py
+index a322743..e7f4e32 100644
+--- a/tests/domain/pricing/test_discounts.py
++++ b/tests/domain/pricing/test_discounts.py
+@@ -246,6 +246,16 @@ class TestBestCombination:
+ 
+         assert best_combination(rules, eur(10000), 1) == applied(("VIP", 2000))
+ 
++    def test_stack_wins_when_it_takes_more_than_any_exclusive_rule(self) -> None:
++        rules = [pct("TEN", 1000), pct("FIVE", 500, priority=1), pct("VIP", 1200, exclusive=True)]
++
++        assert best_combination(rules, eur(10000), 1) == applied(("TEN", 1000), ("FIVE", 450))
++
++    def test_stack_wins_over_exclusive_rule_when_both_take_the_same(self) -> None:
++        rules = [off("VIP", eur(1000), exclusive=True), pct("TEN", 1000, priority=5)]
++
++        assert best_combination(rules, eur(10000), 1) == applied(("TEN", 1000))
++
+     def test_best_exclusive_rule_wins_when_there_is_no_stack(self) -> None:
+         rules = [pct("SMALL", 500, exclusive=True), pct("LARGE", 1500, exclusive=True, priority=3)]
+ 

@@ -1,0 +1,151 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-voucher-odd-cent
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: The odd cent of an order discount goes to the last line instead of the first.
+  category: calculation
+  tags:
+    - common
+    - wrong_tie_break
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: low
+    overall: high
+  symptom_trap: true
+
+problem:
+  error_desc: 'Amounts that are split over several parts never lose or create a cent: an order discount over the order lines
+    in proportion to their amounts, a refund over the paid lines, a line''s value over shipped and unshipped units. When two
+    parts have exactly the same claim on a leftover cent, it goes to the earlier part, i.e. the first order line or the shipped
+    units. With two lines of the same amount and a voucher of 5.01 EUR, the odd cent goes to the second line instead, so discount,
+    tax and gross of both lines are off by one cent.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-WALNUT", "attributes": {"wood": "walnut"}, "weight_grams": 6400,
+      "dimensions": {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-WALNUT` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-WALNUT", "quantity": 10}`'
+    - 'And `POST /discounts` `{"code": "WELCOME", "name": "Welcome voucher", "scope": "ORDER", "kind": "FIXED_AMOUNT", "amount":
+      {"amount": "5.01", "currency": "EUR"}, "coupon_code": "WELCOME5", "valid_from": "2026-01-01T00:00:00Z"}`'
+    - 'When `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 1}, {"sku": "CHAIR-WALNUT", "quantity": 1}], "currency":
+      "EUR", "destination": "DE-EAST", "coupon_code": "WELCOME5"}`'
+  actual_behavior: '`201`, line 1: `discount` 2.50, `net` 47.40, `tax` 9.01, `gross` 56.41; line 2: `discount` 2.51, `net`
+    47.39, `tax` 9.00, `gross` 56.39 EUR. Totals `discount` 5.01, `net` 94.79, `tax` 18.01, `gross` 112.80 EUR.'
+  expected_behavior: '`201`, line 1: `discount` 2.51, `net` 47.39, `tax` 9.00, `gross` 56.39; line 2: `discount` 2.50, `net`
+    47.40, `tax` 9.01, `gross` 56.41 EUR. Totals unchanged.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: When an amount is split, parts with equal remainders receive the leftover cents in reverse order, so the odd
+    cent goes to the later part (the last order line, the unshipped units) instead of the earlier one.
+  root_cause:
+    type: incorrect_computation
+    description: The ranking by largest remainder breaks ties by descending instead of ascending part index.
+  locations:
+    - file: src/order_fulfillment/domain/common/money.py
+      symbol: Money.allocate
+      from_line: 108
+      to_line: 108
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/services/pricing.py
+    - src/order_fulfillment/domain/pricing
+    - src/order_fulfillment/domain/orders
+    - src/order_fulfillment/domain/payments
+  expected_files:
+    - src/order_fulfillment/domain/common/money.py
+    - tests/api/test_orders_api.py
+    - tests/domain/common/test_money.py
+    - tests/domain/orders/test_model.py
+    - tests/domain/pricing/test_quote.py
+  expected_symbols:
+    - Money.allocate
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_gives_leftover_cent_to_earliest_part_on_equal_remainders
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_gives_leftover_cents_to_largest_remainders_not_to_first_parts
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_splits_negative_amount_like_its_absolute_value
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_leaves_the_tied_cent_with_the_shipped_units_when_gross_splits_between_two_cents
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_shares_add_up_exactly_when_rounding_each_line_would_not
+    - tests/api/test_orders_api.py::test_post_orders_gives_the_odd_cent_of_an_order_discount_to_the_first_of_two_equal_lines
+  pass_to_pass_tests:
+    - tests/api/test_orders_api.py::test_post_orders_applies_coupon_to_the_totals
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_splits_evenly_divisible_amount_exactly
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_respects_ratio_weights
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_gives_nothing_to_zero_ratio
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_keeps_currency_on_every_part
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_parts_always_sum_to_original_amount
+    - tests/domain/common/test_money.py::TestAllocate::test_allocate_each_part_is_less_than_one_cent_away_from_exact_share
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_is_the_whole_gross_amount_before_anything_shipped
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_counts_every_unit_of_a_bundle_line_the_same
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_gives_the_leftover_cent_to_the_larger_remainder
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_unshipped_value_is_zero_once_every_unit_of_a_line_has_shipped
+    - tests/domain/orders/test_model.py::TestUnshippedValue::test_shipped_and_unshipped_value_add_up_to_the_gross_amount
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_splits_amount_over_lines_by_their_paid_amounts
+    - tests/domain/payments/test_model.py::TestRefund::test_second_refund_splits_by_what_is_still_refundable_on_each_line
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_of_a_single_cent_goes_to_the_line_with_the_largest_share
+    - tests/domain/payments/test_model.py::TestRefund::test_refund_gives_nothing_back_on_a_line_that_was_free
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_line_discount_reduces_net_and_tax_is_charged_on_the_rest
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_is_computed_on_lines_after_line_discounts
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_order_discount_share_follows_line_amounts_by_largest_remainder
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_tax_is_charged_on_net_after_order_discount_share
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_order_minimum_is_checked_against_subtotal_after_line_discounts
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_fully_discounted_line_gets_no_share_of_order_discount
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_coupon_discount_applies_only_when_coupon_is_given
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_coupon_line_discount_applies_only_when_coupon_is_given
+    - tests/domain/pricing/test_quote.py::TestDiscounts::test_fixed_line_discount_counts_once_per_unit_and_never_exceeds_the_line
+    - tests/services/test_pricing_quotes.py::TestQuote::test_quote_splits_order_discount_across_lines_and_taxes_the_rest
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/common/money.py
+    - tests/api/test_orders_api.py
+    - tests/domain/common/test_money.py
+    - tests/domain/orders/test_model.py
+    - tests/domain/pricing/test_quote.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

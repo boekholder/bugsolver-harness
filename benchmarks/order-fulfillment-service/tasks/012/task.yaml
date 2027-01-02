@@ -1,0 +1,130 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-expiry-at-deadline
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A reservation does not expire at its expiry time.
+  category: state_management
+  tags:
+    - inventory
+    - off_by_one_boundary
+    - sql
+  difficulty_dimensions:
+    localization: medium
+    observability: high
+    repair: low
+    overall: medium
+  symptom_trap: false
+
+problem:
+  error_desc: A reservation is due at its expiry time; from that instant on it can no longer be paid or fulfilled. The expiry
+    run must end every reservation that is due at the time it runs. A reservation whose expiry time is exactly now stays active
+    instead, keeps its stock and does not cancel its unpaid order.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And at 2026-03-02T09:30:00Z: `POST /reservations` `{"order_ref": "web-4711", "items": [{"sku": "CHAIR-OAK", "quantity":
+      3}]}` → `res-000001`, `expires_at` 2026-03-02T09:45:00Z'
+    - 'When at 2026-03-02T09:45:00Z: `POST /reservations/expire`'
+  actual_behavior: '`200` `{"expired": []}`; `GET /reservations/res-000001` still shows `status` `ACTIVE`.'
+  expected_behavior: '`200` `{"expired": ["res-000001"]}`; the reservation is `EXPIRED` and its 3 units are available again.
+    One microsecond before 09:45:00Z the run expires nothing.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The query for reservations due for expiry leaves out reservations whose expiry time is exactly now, so the
+    expiry run keeps them active (with their stock and unpaid order) although they can no longer be paid.
+  root_cause:
+    type: incorrect_condition
+    description: The SQL predicate compares expires_at < ? instead of expires_at <= ?.
+  locations:
+    - file: src/order_fulfillment/persistence/inventory.py
+      symbol: ReservationRepository.due_for_expiry
+      from_line: 169
+      to_line: 169
+  related_components:
+    - src/order_fulfillment/api/inventory.py
+    - src/order_fulfillment/services/inventory.py
+    - src/order_fulfillment/domain/inventory
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/events/handlers.py
+  expected_files:
+    - src/order_fulfillment/persistence/inventory.py
+    - tests/api/test_inventory_api.py
+    - tests/events/test_handlers.py
+    - tests/persistence/test_inventory_repositories.py
+    - tests/services/test_inventory_reservations.py
+    - tests/services/test_inventory_service.py
+    - tests/services/test_order_lifecycle.py
+    - tests/services/test_order_placement.py
+  expected_symbols:
+    - ReservationRepository.due_for_expiry
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 90
+  max_tokens: 3000000
+  timeout_s: 3600
+  max_model_calls: 120
+  max_tool_calls: 225
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_inventory_api.py::TestReservationEndpoints::test_expire_endpoint_lists_ids_of_expired_reservations
+    - tests/events/test_handlers.py::TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched
+    - tests/persistence/test_inventory_repositories.py::TestReservationRepository::test_due_for_expiry_includes_reservations_expiring_exactly_now_ordered_by_expiry
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed
+    - tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_cancels_order_still_awaiting_payment
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_frees_stock_of_due_reservations_before_reserving
+  pass_to_pass_tests:
+    - tests/api/test_inventory_api.py::TestReservationEndpoints::test_fulfill_returns_409_reservation_expired_after_ttl
+    - tests/events/test_handlers.py::TestExpiredReservation::test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is
+    - tests/events/test_handlers.py::TestExpiredReservation::test_paid_order_is_not_cancelled_however_long_shipping_takes
+    - tests/persistence/test_inventory_repositories.py::TestReservationRepository::test_holding_stock_for_order_ignores_ended_reservations_of_the_same_order
+    - tests/persistence/test_inventory_repositories.py::TestReservationRepository::test_holding_stock_for_order_finds_confirmed_reservation
+    - tests/persistence/test_inventory_repositories.py::TestReservationRepository::test_due_for_expiry_skips_confirmed_reservations
+    - tests/services/test_inventory_reservations.py::TestFulfill::test_fulfill_raises_expired_and_keeps_stock_reserved_when_expiry_time_is_reached
+    - tests/services/test_inventory_reservations.py::TestConfirm::test_confirm_within_transaction_raises_expired_when_reservation_time_is_over
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry
+    - tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_paid_order_unchanged
+    - tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_cancelled_order_unchanged
+    - tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_raises_not_found_when_order_is_unknown
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/persistence/inventory.py
+    - tests/api/test_inventory_api.py
+    - tests/events/test_handlers.py
+    - tests/persistence/test_inventory_repositories.py
+    - tests/services/test_inventory_reservations.py
+    - tests/services/test_inventory_service.py
+    - tests/services/test_order_lifecycle.py
+    - tests/services/test_order_placement.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

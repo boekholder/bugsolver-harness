@@ -1,0 +1,119 @@
+{
+  "task_id": "ofs-reserve-expired-stock",
+  "ok": true,
+  "validated_at": "2027-01-02T15:25:34+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1384,
+      "failed": 3
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 3
+    },
+    "select-p2p": {
+      "passed": 23
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.services.test_inventory_service.TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_frees_stock_of_due_reservations_before_reserving",
+    "tests.api.test_orders_api::test_post_orders_can_use_stock_of_a_reservation_that_has_expired"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_inventory_api.TestReservationEndpoints::test_post_reservation_returns_201_with_lines_and_utc_timestamps",
+    "tests.api.test_inventory_api.TestReservationEndpoints::test_post_reservation_returns_409_with_details_when_stock_is_insufficient",
+    "tests.api.test_inventory_api.TestReservationEndpoints::test_expire_endpoint_lists_ids_of_expired_reservations",
+    "tests.services.test_inventory_reservations.TestFulfill::test_fulfill_raises_expired_and_keeps_stock_reserved_when_expiry_time_is_reached",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run",
+    "tests.services.test_inventory_reservations.TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_holds_stock_in_one_warehouse_when_it_has_everything",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_persists_reservation_and_writes_stock_reserved_event",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_splits_sku_over_warehouses_when_none_has_enough_alone",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_takes_earlier_reservations_into_account",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_succeeds_when_request_takes_the_last_unit",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_raises_insufficient_stock_and_changes_nothing_when_one_unit_is_missing",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_rejects_second_active_reservation_for_the_same_order",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_allows_new_reservation_for_order_after_its_previous_one_was_released",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_raises_invalid_request_and_reserves_nothing_when_order_ref_is_blank[]",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_rejects_request_without_items",
+    "tests.services.test_inventory_service.TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_writes_reserved_and_placed_events_in_that_order",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_succeeds_when_combined_stock_is_exactly_sufficient",
+    "tests.services.test_order_placement.TestPlaceOrder::test_place_order_raises_insufficient_stock_and_records_nothing_when_one_unit_is_missing"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "8d9998bf4c09d45bf77f0b73ac2b4dc13938d10a9df4a6e7401923a9fe6a5748",
+      "test_patch": "8fc8382721a18b506ed0ce96866d645a315dcfc4bfc4bc3fb09a4ebfbd255ccd",
+      "gold_patch": "3b7fa2dac8044381b618785b614abf1da5a55ac8bf98292fbb9d799f41d6bac2"
+    },
+    "fail_to_pass_tests": [
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_frees_stock_of_due_reservations_before_reserving",
+      "tests/api/test_orders_api.py::test_post_orders_can_use_stock_of_a_reservation_that_has_expired"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_inventory_api.py::TestReservationEndpoints::test_post_reservation_returns_201_with_lines_and_utc_timestamps",
+      "tests/api/test_inventory_api.py::TestReservationEndpoints::test_post_reservation_returns_409_with_details_when_stock_is_insufficient",
+      "tests/api/test_inventory_api.py::TestReservationEndpoints::test_expire_endpoint_lists_ids_of_expired_reservations",
+      "tests/services/test_inventory_reservations.py::TestFulfill::test_fulfill_raises_expired_and_keeps_stock_reserved_when_expiry_time_is_reached",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run",
+      "tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_holds_stock_in_one_warehouse_when_it_has_everything",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_persists_reservation_and_writes_stock_reserved_event",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_splits_sku_over_warehouses_when_none_has_enough_alone",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_takes_earlier_reservations_into_account",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_succeeds_when_request_takes_the_last_unit",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_insufficient_stock_and_changes_nothing_when_one_unit_is_missing",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_rejects_second_active_reservation_for_the_same_order",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_allows_new_reservation_for_order_after_its_previous_one_was_released",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_invalid_request_and_reserves_nothing_when_order_ref_is_blank[]",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_rejects_request_without_items",
+      "tests/services/test_inventory_service.py::TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_writes_reserved_and_placed_events_in_that_order",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_succeeds_when_combined_stock_is_exactly_sufficient",
+      "tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_raises_insufficient_stock_and_records_nothing_when_one_unit_is_missing"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}

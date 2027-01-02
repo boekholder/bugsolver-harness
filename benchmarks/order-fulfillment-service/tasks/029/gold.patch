@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/common/money.py b/src/order_fulfillment/domain/common/money.py
+index 83eddab..0654c85 100644
+--- a/src/order_fulfillment/domain/common/money.py
++++ b/src/order_fulfillment/domain/common/money.py
+@@ -105,7 +105,7 @@ class Money:
+         shares = [amount * r // total for r in ratios]
+         remainders = [amount * r % total for r in ratios]
+         leftover = amount - sum(shares)
+-        by_remainder = sorted(range(len(ratios)), key=lambda i: (-remainders[i], -i))
++        by_remainder = sorted(range(len(ratios)), key=lambda i: (-remainders[i], i))
+         for index in by_remainder[:leftover]:
+             shares[index] += 1
+ 

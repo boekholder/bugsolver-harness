@@ -1,0 +1,131 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-bundle-price-after-change
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A bundle keeps its old price after its components were changed.
+  category: event_integration
+  tags:
+    - events
+    - wrong_event_subscription
+    - outbox_event
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: low
+    overall: high
+  symptom_trap: false
+
+problem:
+  error_desc: A bundle without a list price of its own costs the sum of its components. A change of the components reaches
+    pricing once the outbox has been dispatched. After changing the components and dispatching, orders for the bundle are
+    still priced with the old components, while the stock reserved for them already follows the new ones.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /products` `{"code": "LAMP", "name": "Lamp", "category_code": "FURNITURE", "attribute_names": []}`'
+    - 'And `POST /products/LAMP/variants` `{"sku": "LAMP-BRASS", "attributes": {}, "weight_grams": 1800, "dimensions": {"length_mm":
+      300, "width_mm": 300, "height_mm": 600}}`'
+    - 'And `PUT /price-lists/STANDARD/prices/LAMP-BRASS` `{"unit_price": {"amount": "30.00", "currency": "EUR"}}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "LAMP-BRASS", "quantity": 10}`'
+    - 'And `POST /bundles` `{"sku": "SET-READING", "name": "Reading corner", "category_code": "FURNITURE", "components": [{"sku":
+      "CHAIR-OAK", "quantity": 1}, {"sku": "LAMP-BRASS", "quantity": 1}]}`'
+    - 'And `POST /quotes` `{"items": [{"sku": "SET-READING", "quantity": 1}], "currency": "EUR"}` → unit price 79.90 EUR'
+    - 'And `PUT /bundles/SET-READING/components` `{"components": [{"sku": "CHAIR-OAK", "quantity": 1}, {"sku": "LAMP-BRASS",
+      "quantity": 2}]}`'
+    - 'And `POST /admin/outbox/dispatch` → `{"dispatched": 8, "retrying": 0, "dead": 0, "deferred": 0}`'
+    - 'When `POST /orders` `{"items": [{"sku": "SET-READING", "quantity": 1}], "currency": "EUR", "destination": "DE-EAST"}`'
+  actual_behavior: '`201`, line 1: `unit_price` 79.90, `tax` 15.18, `gross` 95.08 EUR; `parts` CHAIR-OAK 1, LAMP-BRASS 2.'
+  expected_behavior: '`201`, line 1: `unit_price` 109.90 (49.90 + 2 × 30.00), `tax` 20.88, `gross` 130.78 EUR; `parts` CHAIR-OAK
+    1, LAMP-BRASS 2.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The invalidation of cached bundle components is subscribed to catalog.bundle_defined instead of catalog.bundle_changed,
+    so bundle prices keep following the old components after a change.
+  root_cause:
+    type: wrong_reference
+    description: The subscription names the bundle-defined event instead of the bundle-changed event.
+  locations:
+    - file: src/order_fulfillment/events/handlers.py
+      symbol: subscriptions
+      from_line: 24
+      to_line: 24
+  related_components:
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/services/pricing.py
+    - src/order_fulfillment/services/price_cache.py
+    - src/order_fulfillment/events/dispatcher.py
+    - src/order_fulfillment/api/catalog.py
+    - src/order_fulfillment/services/catalog.py
+    - src/order_fulfillment/domain/catalog
+  expected_files:
+    - src/order_fulfillment/events/handlers.py
+    - tests/events/test_handlers.py
+  expected_symbols:
+    - subscriptions
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/events/test_handlers.py::test_subscriptions_name_each_reaction_once_in_the_order_they_run
+    - tests/events/test_handlers.py::TestPriceCache::test_bundle_change_reaches_the_cache_once_events_are_dispatched
+  pass_to_pass_tests:
+    - tests/events/test_handlers.py::TestCancelledOrderRefund::test_cancelling_a_paid_order_refunds_the_whole_payment_once_events_are_dispatched
+    - tests/events/test_handlers.py::TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched
+    - tests/events/test_handlers.py::TestPriceCache::test_price_change_by_another_instance_reaches_the_cache_once_events_are_dispatched
+    - tests/services/test_catalog_bundles.py::TestExplode::test_explode_after_component_change_uses_new_components
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_repeated_price_lookup_is_served_from_cache
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_bundle_lookup_caches_bundle_prices_components_and_component_prices
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_quote_reuses_prices_cached_by_earlier_lookups
+    - tests/services/test_pricing_cache.py::TestCacheHits::test_cached_prices_still_follow_list_periods_as_time_passes
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_set_price_makes_new_price_visible_at_once_and_keeps_other_items_cached
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_price_change_by_another_instance_is_visible_after_its_event_is_handled
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_bundle_change_is_visible_after_its_event_is_handled
+    - tests/services/test_pricing_cache.py::TestInvalidation::test_handle_event_keeps_cache_for_unrelated_events
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/events/handlers.py
+    - tests/events/test_handlers.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

@@ -1,0 +1,241 @@
+diff --git a/tests/api/test_inventory_api.py b/tests/api/test_inventory_api.py
+index 39de899..15a9cba 100644
+--- a/tests/api/test_inventory_api.py
++++ b/tests/api/test_inventory_api.py
+@@ -213,3 +213,15 @@ class TestReservationEndpoints:
+ 
+         assert response.status_code == 409
+         assert response.json()["error"] == "reservation_expired"
++
++    def test_expire_endpoint_lists_ids_of_expired_reservations(self, stocked: TestClient, clock: FixedClock) -> None:
++        first = reserve(stocked, "ord-1", TABLE=3)
++        clock.advance(timedelta(minutes=10))
++        reserve(stocked, "ord-2", CHAIR=2)
++        clock.advance(timedelta(minutes=5))
++
++        response = stocked.post("/reservations/expire")
++
++        assert response.status_code == 200
++        assert response.json() == {"expired": [first["id"]]}
++        assert stocked.get(f"/reservations/{first['id']}").json()["status"] == "EXPIRED"
+diff --git a/tests/events/test_handlers.py b/tests/events/test_handlers.py
+index c22c717..9c20ccc 100644
+--- a/tests/events/test_handlers.py
++++ b/tests/events/test_handlers.py
+@@ -5,7 +5,7 @@ import pytest
+ 
+ from order_fulfillment.api.app import Services, build_services
+ from order_fulfillment.domain.common import FixedClock, Money, SequentialIdGenerator
+-from order_fulfillment.domain.inventory import StockLevel
++from order_fulfillment.domain.inventory import ReservationStatus, StockLevel
+ from order_fulfillment.domain.orders import CancellationReason, OrderStatus
+ from order_fulfillment.domain.payments import PaymentStatus, RefundReason
+ from order_fulfillment.events.dispatcher import DispatchReport
+@@ -164,6 +164,24 @@ class TestPartiallyShippedOrderRefund:
+ 
+ 
+ class TestExpiredReservation:
++    def test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched(
++        self, services: Services, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        clock.set(START + DEFAULT_RESERVATION_TTL)
++        services.inventory.expire_due_reservations()
++        assert services.orders.get_order("ord-000001").status is OrderStatus.PLACED
++
++        services.dispatcher.dispatch()
++
++        order = services.orders.get_order("ord-000001")
++        assert (order.status, order.cancellation_reason) == (
++            OrderStatus.CANCELLED,
++            CancellationReason.RESERVATION_EXPIRED,
++        )
++        assert services.inventory.get_reservation("res-000001").status is ReservationStatus.EXPIRED
++        assert stock(services, "BER", "CHAIR-OAK-L") == StockLevel("BER", "CHAIR-OAK-L", on_hand=5, reserved=0)
++        assert count_rows(connection, "refunds") == 0
++
+     def test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is(
+         self, services: Services, clock: FixedClock
+     ) -> None:
+diff --git a/tests/persistence/test_inventory_repositories.py b/tests/persistence/test_inventory_repositories.py
+index 3fa4679..7e748b5 100644
+--- a/tests/persistence/test_inventory_repositories.py
++++ b/tests/persistence/test_inventory_repositories.py
+@@ -7,6 +7,7 @@ from order_fulfillment.domain.inventory import (
+     InsufficientStockError,
+     Reservation,
+     ReservationLine,
++    ReservationStatus,
+     StockLevel,
+     Warehouse,
+     WarehouseStock,
+@@ -229,3 +230,18 @@ class TestReservationRepository:
+         reservations.add(reservation("res-2", "ord-2"))
+ 
+         assert [r.id for r in reservations.due_for_expiry(NOW + timedelta(days=30))] == ["res-2"]
++
++    def test_due_for_expiry_includes_reservations_expiring_exactly_now_ordered_by_expiry(
++        self, reservations: ReservationRepository
++    ) -> None:
++        reservations.add(reservation("res-b", "ord-1", NOW + timedelta(minutes=2)))
++        reservations.add(reservation("res-a", "ord-2", NOW + timedelta(minutes=2)))
++        reservations.add(reservation("res-c", "ord-3", NOW))
++        reservations.add(reservation("res-late", "ord-4", NOW + timedelta(minutes=2, microseconds=1)))
++        reservations.add(reservation("res-gone", "ord-5", NOW))
++        reservations.update(reservation("res-gone", "ord-5").release())
++
++        due = reservations.due_for_expiry(NOW + TTL + timedelta(minutes=2))
++
++        assert [r.id for r in due] == ["res-c", "res-a", "res-b"]
++        assert all(r.status is ReservationStatus.ACTIVE for r in due)
+diff --git a/tests/services/test_inventory_reservations.py b/tests/services/test_inventory_reservations.py
+index f3aad07..a8f1dca 100644
+--- a/tests/services/test_inventory_reservations.py
++++ b/tests/services/test_inventory_reservations.py
+@@ -197,6 +197,26 @@ class TestConfirm:
+ 
+ 
+ class TestExpireDueReservations:
++    def test_expire_due_reservations_expires_only_due_ones_in_expiry_order(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = stocked_service(connection, clock)
++        first = service.reserve("ord-1", items(CHAIR=3))
++        clock.advance(timedelta(minutes=5))
++        second = service.reserve("ord-2", items(TABLE=2))
++        clock.advance(timedelta(minutes=5))
++        third = service.reserve("ord-3", items(LAMP=6))
++        clock.set(second.expires_at)
++
++        expired = service.expire_due_reservations()
++
++        assert [r.id for r in expired] == [first.id, second.id]
++        assert all(r.status is ReservationStatus.EXPIRED for r in expired)
++        assert service.get_reservation(third.id).status is ReservationStatus.ACTIVE
++        assert level(service, "BER", "CHAIR").reserved == 0
++        assert level(service, "HAM", "TABLE").reserved == 0
++        assert level(service, "MUC", "LAMP").reserved == 6
++
+     def test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -211,6 +231,19 @@ class TestExpireDueReservations:
+         assert [e.aggregate_id for e in expired_events] == ["res-000001", "res-000002"]
+         assert all(e.occurred_at == START + TTL + timedelta(minutes=7) for e in expired_events)
+ 
++    def test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = stocked_service(connection, clock)
++        service.reserve("ord-1", items(CHAIR=3))
++        clock.advance(TTL)
++        service.expire_due_reservations()
++        events_before = outbox_types(connection)
++
++        assert service.expire_due_reservations() == []
++        assert outbox_types(connection) == events_before
++        assert level(service, "BER", "CHAIR").reserved == 0
++
+     def test_expire_due_reservations_ignores_fulfilled_and_released_reservations(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_inventory_service.py b/tests/services/test_inventory_service.py
+index 159595e..82b108c 100644
+--- a/tests/services/test_inventory_service.py
++++ b/tests/services/test_inventory_service.py
+@@ -251,6 +251,20 @@ class TestReserve:
+         with pytest.raises(InvalidReservationRequestError):
+             stocked_service(connection, clock).reserve("ord-1", [])
+ 
++    def test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        service = stocked_service(connection, clock)
++        stale = service.reserve("ord-1", items(TABLE=4))
++        clock.advance(TTL)
++
++        fresh = service.reserve("ord-2", items(TABLE=3))
++
++        assert service.get_reservation(stale.id).status is ReservationStatus.EXPIRED
++        assert fresh.lines == (ReservationLine("TABLE", "HAM", 3),)
++        assert level(service, "HAM", "TABLE").reserved == 3
++        assert outbox_types(connection)[-2:] == ["inventory.reservation_expired", "inventory.stock_reserved"]
++
+     def test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_order_lifecycle.py b/tests/services/test_order_lifecycle.py
+index eb6626c..e4e4d1d 100644
+--- a/tests/services/test_order_lifecycle.py
++++ b/tests/services/test_order_lifecycle.py
+@@ -171,6 +171,21 @@ class TestCancelOrder:
+         assert outbox_events(connection)[-1].payload["from_status"] == "PAID"
+         assert shop.inventory.get_reservation(cancelled.reservation_id).status is ReservationStatus.RELEASED
+ 
++    def test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = shop_with_order(connection, clock)
++        clock.set(START + TTL)
++        shop.inventory.expire_due_reservations()
++        events_before = len(outbox_types(connection))
++
++        cancelled = shop.orders.cancel_order("ord-000001", CancellationReason.RESERVATION_EXPIRED)
++
++        assert cancelled.status is OrderStatus.CANCELLED
++        assert shop.inventory.get_reservation(cancelled.reservation_id).status is ReservationStatus.EXPIRED
++        assert level(shop.inventory, "BER", "CHAIR-OAK-L") == StockLevel("BER", "CHAIR-OAK-L", on_hand=5, reserved=0)
++        assert outbox_types(connection)[events_before:] == ["orders.order_cancelled"]
++
+     def test_cancel_order_is_rejected_and_changes_nothing_when_order_is_already_cancelled(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+@@ -223,6 +238,24 @@ def test_cancel_within_transaction_refuses_to_run_without_an_open_transaction(
+ 
+ 
+ class TestCancelForExpiredReservation:
++    def test_cancel_for_expired_reservation_cancels_order_still_awaiting_payment(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = shop_with_order(connection, clock)
++        clock.set(START + TTL)
++        shop.inventory.expire_due_reservations()
++        events_before = len(outbox_types(connection))
++
++        cancelled = shop.orders.cancel_for_expired_reservation("ord-000001")
++
++        assert (cancelled.status, cancelled.cancellation_reason, cancelled.version) == (
++            OrderStatus.CANCELLED,
++            CancellationReason.RESERVATION_EXPIRED,
++            2,
++        )
++        assert shop.orders.get_order("ord-000001") == cancelled
++        assert outbox_types(connection)[events_before:] == ["orders.order_cancelled"]
++
+     def test_cancel_for_expired_reservation_leaves_paid_order_unchanged(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:
+diff --git a/tests/services/test_order_placement.py b/tests/services/test_order_placement.py
+index 807bf52..db0dae1 100644
+--- a/tests/services/test_order_placement.py
++++ b/tests/services/test_order_placement.py
+@@ -166,6 +166,20 @@ class TestPlaceOrder:
+         assert level(shop.inventory, "BER", "LAMP-BRASS") == StockLevel("BER", "LAMP-BRASS", on_hand=4, reserved=0)
+         assert outbox_types(connection) == events_before
+ 
++    def test_place_order_frees_stock_of_due_reservations_before_reserving(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = order_shop(connection, clock)
++        first = shop.orders.place_order([("CHAIR-OAK-L", 13)], "EUR", "DE-EAST")
++        clock.advance(TTL)
++
++        second = shop.orders.place_order([("CHAIR-OAK-L", 5)], "EUR", "DE-EAST")
++
++        assert shop.inventory.get_reservation(first.reservation_id).status is ReservationStatus.EXPIRED
++        assert shop.inventory.get_reservation(second.reservation_id).lines == (
++            ReservationLine("CHAIR-OAK-L", "BER", 5),
++        )
++
+     def test_place_order_leaves_no_reservation_behind_when_storing_the_order_fails(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

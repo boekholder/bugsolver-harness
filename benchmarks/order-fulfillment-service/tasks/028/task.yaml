@@ -1,0 +1,165 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-order-extra-parcel
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: An order is split over more parcels than needed.
+  category: selection
+  tags:
+    - inventory
+    - stale_greedy_choice
+  difficulty_dimensions:
+    localization: medium
+    observability: high
+    repair: medium
+    overall: high
+  symptom_trap: false
+
+problem:
+  error_desc: 'Every warehouse that serves part of an order ships its own parcel, so an order is served from as few warehouses
+    as practical: first the warehouse that can supply the most units, then, for what is still missing, again the one that
+    can supply the most of it, and so on. For some stock situations the order is split over three warehouses although two
+    would do, and it costs one parcel more.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /products` `{"code": "LAMP", "name": "Lamp", "category_code": "FURNITURE", "attribute_names": []}`'
+    - 'And `POST /products/LAMP/variants` `{"sku": "LAMP-BRASS", "attributes": {}, "weight_grams": 1800, "dimensions": {"length_mm":
+      300, "width_mm": 300, "height_mm": 600}}`'
+    - 'And `PUT /price-lists/STANDARD/prices/LAMP-BRASS` `{"unit_price": {"amount": "30.00", "currency": "EUR"}}`'
+    - 'And `PUT /warehouses/WH-NORTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+    - 'And `PUT /shipping/tariff` `{"brackets": [{"max_grams": 10000, "price": {"amount": "5.90", "currency": "EUR"}}, {"max_grams":
+      100000, "price": {"amount": "39.00", "currency": "EUR"}}]}`'
+    - 'And `POST /warehouses` `{"code": "WH-EAST", "name": "East", "priority": 2}`'
+    - 'And `POST /warehouses/WH-EAST/stock` `{"sku": "CHAIR-OAK", "quantity": 1}`'
+    - 'And `POST /warehouses/WH-EAST/stock` `{"sku": "LAMP-BRASS", "quantity": 1}`'
+    - 'And `POST /warehouses` `{"code": "WH-SOUTH", "name": "South", "priority": 3}`'
+    - 'And `POST /warehouses/WH-SOUTH/stock` `{"sku": "LAMP-BRASS", "quantity": 2}`'
+    - 'And `PUT /warehouses/WH-EAST/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+    - 'And `PUT /warehouses/WH-SOUTH/dispatch` `{"hub_code": "HUB-BER", "time_zone": "Europe/Berlin", "cutoff": "14:00:00"}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}, {"sku": "LAMP-BRASS", "quantity": 2}], "currency":
+      "EUR", "destination": "DE-EAST"}`'
+    - When `GET /orders/ord-000001/shipping-plan`
+  actual_behavior: '`200`, three parcels: WH-EAST with LAMP-BRASS 1, WH-NORTH with CHAIR-OAK 2, WH-SOUTH with LAMP-BRASS 1;
+    each costs 39.00 EUR.'
+  expected_behavior: '`200`, two parcels: WH-NORTH with CHAIR-OAK 2 and WH-SOUTH with LAMP-BRASS 2; each costs 39.00 EUR.
+    WH-NORTH supplies as many units as WH-EAST and WH-SOUTH (2 of 4) and comes first by priority; of the missing 2 lamps WH-SOUTH
+    supplies both, WH-EAST only one.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The allocation ranks the warehouses once by how much of the whole request they cover instead of choosing again
+    after every pick by what is still missing, so some orders are split over more warehouses and parcels than needed.
+  root_cause:
+    type: incorrect_control_flow
+    description: The greedy loop walks a ranking computed once up front instead of selecting the best warehouse for the remaining
+      quantities in every step.
+  locations:
+    - file: src/order_fulfillment/domain/inventory/allocation.py
+      symbol: allocate
+      from_line: 39
+      to_line: 43
+  related_components:
+    - src/order_fulfillment/api/shipments.py
+    - src/order_fulfillment/services/shipments.py
+    - src/order_fulfillment/services/inventory.py
+    - src/order_fulfillment/persistence/inventory.py
+    - src/order_fulfillment/domain/shipping
+  expected_files:
+    - src/order_fulfillment/domain/inventory/allocation.py
+    - tests/api/test_shipping_api.py
+    - tests/domain/inventory/test_allocation.py
+  expected_symbols:
+    - allocate
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_judges_each_next_warehouse_by_what_is_still_missing
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipping_plan_serves_the_rest_from_the_warehouse_that_covers_most_of_it
+  pass_to_pass_tests:
+    - tests/api/test_shipping_api.py::TestShipmentEndpoints::test_get_shipping_plan_lists_one_parcel_per_warehouse
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_serves_whole_request_from_one_warehouse_when_it_has_everything
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_prefers_lower_priority_value_when_two_warehouses_cover_everything
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_prefers_lower_code_when_coverage_and_priority_are_equal
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_picks_warehouse_covering_most_units_before_one_with_largest_single_stock
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_splits_sku_across_warehouses_when_no_single_one_has_enough
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_fills_remaining_skus_from_next_best_warehouse
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_succeeds_when_combined_stock_matches_request_exactly
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_raises_insufficient_stock_when_combined_stock_is_one_short
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_reports_alphabetically_first_short_sku_when_several_are_short
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_raises_insufficient_stock_with_zero_available_when_sku_is_stocked_nowhere
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_ignores_negative_availability_instead_of_counting_it
+    - tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_reserves_exactly_the_requested_quantity_per_sku
+    - tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_never_takes_more_than_a_warehouse_has
+    - tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_uses_one_warehouse_when_any_single_warehouse_can_serve_everything
+    - tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_raises_insufficient_stock_exactly_when_combined_stock_is_too_small
+    - tests/services/test_inventory_concurrency.py::test_second_worker_cannot_reserve_units_that_first_worker_already_reserved
+    - tests/services/test_inventory_concurrency.py::test_workers_together_reserve_exactly_the_stock_that_exists
+    - tests/services/test_inventory_concurrency.py::test_worker_sees_stock_released_by_other_worker
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_holds_stock_in_one_warehouse_when_it_has_everything
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_persists_reservation_and_writes_stock_reserved_event
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_splits_sku_over_warehouses_when_none_has_enough_alone
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_takes_earlier_reservations_into_account
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_succeeds_when_request_takes_the_last_unit
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_insufficient_stock_and_changes_nothing_when_one_unit_is_missing
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_rejects_second_active_reservation_for_the_same_order
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_allows_new_reservation_for_order_after_its_previous_one_was_released
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_invalid_request_and_reserves_nothing_when_order_ref_is_blank[]
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_rejects_request_without_items
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_releases_due_reservations_first_so_their_stock_can_be_reserved_again
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_keeps_unexpired_reservation_one_microsecond_before_expiry
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_succeeds_when_combined_stock_is_exactly_sufficient
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_one_parcel_per_warehouse_in_code_order
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_parcels_for_an_order_that_is_not_paid_yet
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_leaves_out_warehouses_that_have_shipped
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_is_empty_once_the_order_is_cancelled
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_moves_dispatch_of_a_warehouse_past_its_own_cutoff_to_the_next_day
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_raises_not_found_when_order_is_unknown
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/inventory/allocation.py
+    - tests/api/test_shipping_api.py
+    - tests/domain/inventory/test_allocation.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 24

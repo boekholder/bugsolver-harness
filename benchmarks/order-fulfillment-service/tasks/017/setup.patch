@@ -1,0 +1,168 @@
+diff --git a/src/order_fulfillment/persistence/reporting.py b/src/order_fulfillment/persistence/reporting.py
+index 2e68bd2..88766e0 100644
+--- a/src/order_fulfillment/persistence/reporting.py
++++ b/src/order_fulfillment/persistence/reporting.py
+@@ -64,7 +64,7 @@ class ReportingQueries:
+             "SUM(l.quantity) AS units, SUM(pl.amount_cents) AS sales_cents "
+             "FROM payments pay "
+             "JOIN payment_lines pl ON pl.payment_id = pay.id "
+-            "JOIN order_lines l ON l.order_id = pay.order_id AND l.line_no = pl.line_no "
++            "JOIN order_lines l ON l.order_id = pay.order_id "
+             f"{_LINE_CATEGORY} WHERE {_CAPTURED_IN_WINDOW} GROUP BY 1",
+             (currency, *_bounds(start, end)),
+         ).fetchall()
+diff --git a/tests/api/test_reporting_api.py b/tests/api/test_reporting_api.py
+index 085fb7d..f83b25a 100644
+--- a/tests/api/test_reporting_api.py
++++ b/tests/api/test_reporting_api.py
+@@ -85,59 +85,6 @@ class TestSalesEndpoint:
+         assert (response.status_code, response.json()["error"]) == (422, "invalid_report_request")
+ 
+ 
+-class TestCategoryEndpoint:
+-    def test_get_sales_by_category_returns_the_rolled_up_category_tree(self, client: TestClient) -> None:
+-        response = client.get("/reports/sales-by-category", params=BERLIN_WINDOW)
+-
+-        assert response.status_code == 200, response.text
+-        assert response.json() == {
+-            "window": window("2026-03-02", "2026-03-04", "Europe/Berlin"),
+-            "categories": [
+-                {
+-                    "code": "HOME",
+-                    "name": "Home",
+-                    "parent_code": None,
+-                    "depth": 0,
+-                    "units": 11,
+-                    "sales": money("695.28"),
+-                    "refunds": money("133.76"),
+-                    "revenue": money("561.52"),
+-                },
+-                {
+-                    "code": "FURNITURE",
+-                    "name": "Furniture",
+-                    "parent_code": "HOME",
+-                    "depth": 1,
+-                    "units": 9,
+-                    "sales": money("667.67"),
+-                    "refunds": money("131.75"),
+-                    "revenue": money("535.92"),
+-                },
+-                {
+-                    "code": "CHAIRS",
+-                    "name": "Chairs",
+-                    "parent_code": "FURNITURE",
+-                    "depth": 2,
+-                    "units": 8,
+-                    "sales": money("497.38"),
+-                    "refunds": money("131.75"),
+-                    "revenue": money("365.63"),
+-                },
+-                {
+-                    "code": "LIGHT",
+-                    "name": "Lighting",
+-                    "parent_code": "HOME",
+-                    "depth": 1,
+-                    "units": 2,
+-                    "sales": money("27.61"),
+-                    "refunds": money("2.01"),
+-                    "revenue": money("25.60"),
+-                },
+-            ],
+-            "total": {"units": 11, "sales": money("695.28"), "refunds": money("133.76"), "revenue": money("561.52")},
+-        }
+-
+-
+ class TestCouponEndpoint:
+     def test_get_coupons_lists_coupon_codes_and_orders_without_coupon(self, client: TestClient) -> None:
+         response = client.get("/reports/coupons", params=BERLIN_WINDOW)
+diff --git a/tests/persistence/test_reporting_queries.py b/tests/persistence/test_reporting_queries.py
+index fe2eacc..9e0921d 100644
+--- a/tests/persistence/test_reporting_queries.py
++++ b/tests/persistence/test_reporting_queries.py
+@@ -4,7 +4,6 @@ from datetime import date, timedelta
+ import pytest
+ 
+ from order_fulfillment.domain.common import FixedClock, Money
+-from order_fulfillment.domain.payments import RefundReason
+ from order_fulfillment.domain.reporting import Booking, CategoryFigures, CouponSales, Delivery
+ from order_fulfillment.persistence.reporting import ReportingQueries
+ from tests.services.reporting_support import ReportingShop, reporting_shop, utc
+@@ -80,15 +79,6 @@ class TestRefunds:
+ 
+ 
+ class TestCategoryFigures:
+-    def test_category_figures_give_units_sales_and_refunds_of_items_filed_directly_under_each_category(
+-        self, queries: ReportingQueries
+-    ) -> None:
+-        assert queries.category_figures("EUR", *ALL_OF_MARCH) == {
+-            "CHAIRS": CategoryFigures(9, eur(54171), eur(13175)),
+-            "FURNITURE": CategoryFigures(1, eur(17029), eur(0)),
+-            "LIGHT": CategoryFigures(4, eur(5522), eur(201)),
+-        }
+-
+     def test_category_figures_list_categories_that_only_had_refunds_in_the_window(
+         self, queries: ReportingQueries
+     ) -> None:
+@@ -97,21 +87,6 @@ class TestCategoryFigures:
+             "LIGHT": CategoryFigures(0, eur(0), eur(201)),
+         }
+ 
+-    def test_category_figures_count_a_line_once_however_often_it_was_refunded(
+-        self, shop: ReportingShop, queries: ReportingQueries, clock: FixedClock
+-    ) -> None:
+-        clock.set(utc(4, 18))
+-        shop.payments.refund("pay-000003", eur(5000), RefundReason.GOODWILL, "goodwill-2")
+-        shop.payments.refund("pay-000003", eur(777), RefundReason.GOODWILL, "goodwill-3")
+-
+-        figures = queries.category_figures("EUR", utc(3, 0), utc(4, 23))
+-
+-        assert figures == {
+-            "CHAIRS": CategoryFigures(4, eur(27935), eur(15979)),
+-            "FURNITURE": CategoryFigures(1, eur(17029), eur(2973)),
+-            "LIGHT": CategoryFigures(0, eur(0), eur(201)),
+-        }
+-
+     def test_category_figures_are_empty_for_a_currency_without_orders(self, queries: ReportingQueries) -> None:
+         assert queries.category_figures("CHF", *ALL_OF_MARCH) == {}
+ 
+diff --git a/tests/services/test_reporting_service.py b/tests/services/test_reporting_service.py
+index 1dedb41..fb1987a 100644
+--- a/tests/services/test_reporting_service.py
++++ b/tests/services/test_reporting_service.py
+@@ -79,36 +79,6 @@ class TestSalesReport:
+ 
+ 
+ class TestCategoryReport:
+-    def test_category_report_rolls_line_sales_and_refunds_up_the_category_tree(self, shop: ReportingShop) -> None:
+-        report = shop.reporting.category_report(FIRST_DAY, LAST_DAY, BERLIN)
+-
+-        assert [(row.category.code, row.depth, row.figures) for row in report.rows] == [
+-            ("HOME", 0, CategoryFigures(11, eur(69528), eur(13376))),
+-            ("FURNITURE", 1, CategoryFigures(9, eur(66767), eur(13175))),
+-            ("CHAIRS", 2, CategoryFigures(8, eur(49738), eur(13175))),
+-            ("LIGHT", 1, CategoryFigures(2, eur(2761), eur(201))),
+-        ]
+-        assert report.total == CategoryFigures(11, eur(69528), eur(13376))
+-
+-    def test_category_report_in_utc_leaves_out_the_payment_captured_before_the_window(
+-        self, shop: ReportingShop
+-    ) -> None:
+-        report = shop.reporting.category_report(FIRST_DAY, LAST_DAY, "UTC")
+-
+-        assert [(row.category.code, row.figures) for row in report.rows] == [
+-            ("HOME", CategoryFigures(9, eur(56147), eur(13376))),
+-            ("FURNITURE", CategoryFigures(7, eur(53386), eur(13175))),
+-            ("CHAIRS", CategoryFigures(6, eur(36357), eur(13175))),
+-            ("LIGHT", CategoryFigures(2, eur(2761), eur(201))),
+-        ]
+-
+-    @pytest.mark.parametrize("time_zone", [BERLIN, "UTC", "America/New_York", "Asia/Tokyo"])
+-    def test_category_report_total_matches_the_sales_report_total(self, shop: ReportingShop, time_zone: str) -> None:
+-        sales = shop.reporting.sales_report(date(2026, 3, 1), date(2026, 3, 5), time_zone).total
+-        categories = shop.reporting.category_report(date(2026, 3, 1), date(2026, 3, 5), time_zone).total
+-
+-        assert (categories.sales, categories.refunds) == (sales.sales, sales.refunds)
+-
+     def test_category_report_is_empty_when_nothing_happened_in_the_window(self, shop: ReportingShop) -> None:
+         report = shop.reporting.category_report(date(2026, 2, 1), date(2026, 2, 28), BERLIN)
+ 

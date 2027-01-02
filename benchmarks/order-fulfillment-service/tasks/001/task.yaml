@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-allocation-priority
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: Stock is reserved in the less preferred warehouse.
+  category: selection
+  tags:
+    - inventory
+    - swapped_sort_key
+  difficulty_dimensions:
+    localization: low
+    observability: medium
+    repair: low
+    overall: low
+  symptom_trap: false
+
+problem:
+  error_desc: When two warehouses can each supply a whole reservation, the units are reserved in the warehouse with the higher
+    priority value. A lower priority value marks the preferred warehouse, so that warehouse should be used.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 5}`'
+    - 'And `POST /warehouses` `{"code": "WH-SOUTH", "name": "South", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 20}`'
+    - 'And `POST /warehouses/WH-SOUTH/stock` `{"sku": "CHAIR-OAK", "quantity": 20}`'
+    - 'When `POST /reservations` `{"order_ref": "web-4711", "items": [{"sku": "CHAIR-OAK", "quantity": 7}]}`'
+  actual_behavior: '`201`, `lines` = `[{"sku": "CHAIR-OAK", "warehouse_code": "WH-NORTH", "quantity": 7}]`.'
+  expected_behavior: '`201`, `lines` = `[{"sku": "CHAIR-OAK", "warehouse_code": "WH-SOUTH", "quantity": 7}]`: both warehouses
+    have enough, so all 7 units come from WH-SOUTH (priority 1). A warehouse that can supply more of the requested units is
+    still chosen first, whatever its priority; between warehouses with equal priority the code decides.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: When several warehouses can each cover the same number of requested units, the allocation ranks them by warehouse
+    code before priority, so a warehouse with a lower code wins over the one with the lower (preferred) priority value.
+  root_cause:
+    type: incorrect_computation
+    description: The tie-break of the warehouse selection compares the warehouse code before the priority.
+  locations:
+    - file: src/order_fulfillment/domain/inventory/allocation.py
+      symbol: allocate
+      from_line: 42
+      to_line: 42
+  related_components:
+    - src/order_fulfillment/api/inventory.py
+    - src/order_fulfillment/services/inventory.py
+    - src/order_fulfillment/domain/inventory
+    - src/order_fulfillment/persistence/inventory.py
+  expected_files:
+    - src/order_fulfillment/domain/inventory/allocation.py
+    - tests/api/test_inventory_api.py
+    - tests/domain/inventory/test_allocation.py
+  expected_symbols:
+    - allocate
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 60
+  max_tokens: 2000000
+  timeout_s: 1800
+  max_model_calls: 80
+  max_tool_calls: 150
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_prefers_lower_priority_value_when_two_warehouses_cover_everything
+    - tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_uses_one_warehouse_when_any_single_warehouse_can_serve_everything
+    - tests/api/test_inventory_api.py::TestReservationEndpoints::test_post_reservation_takes_units_from_lower_priority_value_when_two_warehouses_cover_everything
+  pass_to_pass_tests:
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_serves_whole_request_from_one_warehouse_when_it_has_everything
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_prefers_lower_code_when_coverage_and_priority_are_equal
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_picks_warehouse_covering_most_units_before_one_with_largest_single_stock
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_splits_sku_across_warehouses_when_no_single_one_has_enough
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_fills_remaining_skus_from_next_best_warehouse
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_succeeds_when_combined_stock_matches_request_exactly
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_raises_insufficient_stock_when_combined_stock_is_one_short
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_reports_alphabetically_first_short_sku_when_several_are_short
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_raises_insufficient_stock_with_zero_available_when_sku_is_stocked_nowhere
+    - tests/domain/inventory/test_allocation.py::TestAllocationExamples::test_allocate_ignores_negative_availability_instead_of_counting_it
+    - tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_reserves_exactly_the_requested_quantity_per_sku
+    - tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_never_takes_more_than_a_warehouse_has
+    - tests/domain/inventory/test_allocation.py::TestAllocationProperties::test_allocate_raises_insufficient_stock_exactly_when_combined_stock_is_too_small
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_holds_stock_in_one_warehouse_when_it_has_everything
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_splits_sku_over_warehouses_when_none_has_enough_alone
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_takes_earlier_reservations_into_account
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_succeeds_when_request_takes_the_last_unit
+    - tests/services/test_inventory_service.py::TestReserve::test_reserve_raises_insufficient_stock_and_changes_nothing_when_one_unit_is_missing
+    - tests/api/test_inventory_api.py::TestReservationEndpoints::test_post_reservation_returns_201_with_lines_and_utc_timestamps
+    - tests/api/test_inventory_api.py::TestReservationEndpoints::test_post_reservation_returns_409_with_details_when_stock_is_insufficient
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_reserves_the_items_under_the_order_id
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_succeeds_when_combined_stock_is_exactly_sufficient
+    - tests/services/test_order_placement.py::TestPlaceOrder::test_place_order_raises_insufficient_stock_and_records_nothing_when_one_unit_is_missing
+    - tests/services/test_shipments.py::TestPlanOrder::test_plan_order_plans_one_parcel_per_warehouse_in_code_order
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/domain/inventory/allocation.py
+    - tests/api/test_inventory_api.py
+    - tests/domain/inventory/test_allocation.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

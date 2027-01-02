@@ -1,0 +1,110 @@
+diff --git a/tests/api/test_orders_api.py b/tests/api/test_orders_api.py
+index 66212cd..8d84e10 100644
+--- a/tests/api/test_orders_api.py
++++ b/tests/api/test_orders_api.py
+@@ -306,3 +306,33 @@ def test_post_orders_gives_stacked_discounts_when_together_they_take_more_than_a
+         money("15.70"),
+         money("98.33"),
+     )
++
++
++def test_post_orders_gives_the_odd_cent_of_an_order_discount_to_the_first_of_two_equal_lines(
++    client: TestClient,
++) -> None:
++    assert client.put("/price-lists/BASE/prices/CHAIR-ASH-M", json={"unit_price": money("49.90")}).status_code == 200
++    voucher = {
++        "code": "WELCOME",
++        "name": "Welcome voucher",
++        "scope": "ORDER",
++        "kind": "FIXED_AMOUNT",
++        "amount": money("5.01"),
++        "coupon_code": "WELCOME5",
++        "valid_from": PLACED_AT,
++    }
++    assert client.post("/discounts", json=voucher).status_code == 201
++
++    order = place(
++        client,
++        items=[{"sku": "CHAIR-OAK-L", "quantity": 1}, {"sku": "CHAIR-ASH-M", "quantity": 1}],
++        currency="EUR",
++        destination="DE-EAST",
++        coupon_code="WELCOME5",
++    )
++
++    assert [(line["discount"], line["net"], line["tax"], line["gross"]) for line in order["lines"]] == [
++        (money("2.51"), money("47.39"), money("9.00"), money("56.39")),
++        (money("2.50"), money("47.40"), money("9.01"), money("56.41")),
++    ]
++    assert (order["totals"]["discount"], order["totals"]["gross"]) == (money("5.01"), money("112.80"))
+diff --git a/tests/domain/common/test_money.py b/tests/domain/common/test_money.py
+index 63c1b35..a7562ab 100644
+--- a/tests/domain/common/test_money.py
++++ b/tests/domain/common/test_money.py
+@@ -190,12 +190,25 @@ class TestAllocate:
+     def test_allocate_splits_evenly_divisible_amount_exactly(self) -> None:
+         assert eur(900).allocate([1, 1, 1]) == [eur(300), eur(300), eur(300)]
+ 
++    def test_allocate_gives_leftover_cent_to_earliest_part_on_equal_remainders(self) -> None:
++        assert eur(100).allocate([1, 1, 1]) == [eur(34), eur(33), eur(33)]
++        assert eur(101).allocate([1, 1, 1]) == [eur(34), eur(34), eur(33)]
++
++    def test_allocate_gives_leftover_cents_to_largest_remainders_not_to_first_parts(self) -> None:
++        # exact shares: 1000 * 3/7 = 428.57, 1000 * 1/7 = 142.86, 1000 * 3/7 = 428.57
++        assert eur(1000).allocate([3, 1, 3]) == [eur(429), eur(143), eur(428)]
++        # exact shares: 10 * 1/6 = 1.67, 10 * 2/6 = 3.33, 10 * 3/6 = 5
++        assert eur(10).allocate([1, 2, 3]) == [eur(2), eur(3), eur(5)]
++
+     def test_allocate_respects_ratio_weights(self) -> None:
+         assert eur(1000).allocate([70, 20, 10]) == [eur(700), eur(200), eur(100)]
+ 
+     def test_allocate_gives_nothing_to_zero_ratio(self) -> None:
+         assert eur(500).allocate([0, 1, 1]) == [eur(0), eur(250), eur(250)]
+ 
++    def test_allocate_splits_negative_amount_like_its_absolute_value(self) -> None:
++        assert eur(-100).allocate([1, 1, 1]) == [eur(-34), eur(-33), eur(-33)]
++
+     def test_allocate_keeps_currency_on_every_part(self) -> None:
+         assert {part.currency for part in usd(1001).allocate([1, 2, 3])} == {"USD"}
+ 
+diff --git a/tests/domain/orders/test_model.py b/tests/domain/orders/test_model.py
+index 15aca64..6cef6b3 100644
+--- a/tests/domain/orders/test_model.py
++++ b/tests/domain/orders/test_model.py
+@@ -440,6 +440,15 @@ class TestUnshippedValue:
+ 
+         assert [line.unshipped_value for line in order.lines] == [eur(66667), eur(667)]
+ 
++    def test_unshipped_value_leaves_the_tied_cent_with_the_shipped_units_when_gross_splits_between_two_cents(
++        self,
++    ) -> None:
++        lamps = OrderLine(1, "LAMP-BRASS", 2, eur(263), eur(0), eur(0), 700, eur(37), (LinePart("LAMP-BRASS", 2),))
++        order = placed_order(status=S.PAID, lines=(lamps,)).record_shipment({"LAMP-BRASS": 1}, LATER)
++
++        assert order.lines[0].gross == eur(563)
++        assert order.lines[0].unshipped_value == eur(281)
++
+     def test_unshipped_value_is_zero_once_every_unit_of_a_line_has_shipped(self) -> None:
+         order = mixed_order().record_shipment({"LAMP-BRASS": 5}, LATER)
+ 
+diff --git a/tests/domain/pricing/test_quote.py b/tests/domain/pricing/test_quote.py
+index 6fa8506..455dd36 100644
+--- a/tests/domain/pricing/test_quote.py
++++ b/tests/domain/pricing/test_quote.py
+@@ -135,6 +135,17 @@ class TestDiscounts:
+         assert quote.order_discounts == (AppliedDiscount("ALL", eur(1401)),)
+         assert [line.order_discount for line in quote.lines] == [eur(1272), eur(129)]
+ 
++    def test_order_discount_shares_add_up_exactly_when_rounding_each_line_would_not(self) -> None:
++        rules = [rule("ALL", DiscountScope.ORDER, 1000)]
++        lines = [item("CHAIR-OAK-L", 1, 3335), item("CHAIR-ASH-M", 1, 3335), item("LAMP-BRASS", 1, 3335)]
++
++        quote = build_quote(lines, rules, NOW, "EUR")
++
++        assert quote.order_discounts == (AppliedDiscount("ALL", eur(1001)),)
++        assert [line.order_discount for line in quote.lines] == [eur(334), eur(334), eur(333)]
++        assert quote.discount_total == eur(1001)
++        assert quote.net_total == eur(9004)
++
+     def test_order_discount_share_follows_line_amounts_by_largest_remainder(self) -> None:
+         rules = [rule("ALL", DiscountScope.ORDER, 700)]
+         lines = [item("A-1", 1, 1999), item("B-2", 1, 2999), item("C-3", 1, 5003)]

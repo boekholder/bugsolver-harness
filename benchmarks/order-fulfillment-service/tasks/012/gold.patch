@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/persistence/inventory.py b/src/order_fulfillment/persistence/inventory.py
+index b778d69..5bc989a 100644
+--- a/src/order_fulfillment/persistence/inventory.py
++++ b/src/order_fulfillment/persistence/inventory.py
+@@ -166,7 +166,7 @@ class ReservationRepository:
+     def due_for_expiry(self, now: datetime) -> list[Reservation]:
+         rows = self._connection.execute(
+             "SELECT id, order_ref, status, created_at, expires_at FROM reservations "
+-            "WHERE status = 'ACTIVE' AND expires_at < ? ORDER BY expires_at, id",
++            "WHERE status = 'ACTIVE' AND expires_at <= ? ORDER BY expires_at, id",
+             (format_timestamp(now),),
+         ).fetchall()
+         return [self._to_reservation(row) for row in rows]

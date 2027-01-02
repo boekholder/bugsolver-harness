@@ -1,0 +1,60 @@
+diff --git a/src/order_fulfillment/services/shipping.py b/src/order_fulfillment/services/shipping.py
+index 63f662e..2202048 100644
+--- a/src/order_fulfillment/services/shipping.py
++++ b/src/order_fulfillment/services/shipping.py
+@@ -162,7 +162,7 @@ class ShippingService:
+         return plan_parcel(items, units, origin, zone, self._setup(), self._clock.now())
+ 
+     def _setup(self) -> ShippingSetup:
+-        calendar = BusinessCalendar(holiday.day for holiday in self._holidays.list_all())
++        calendar = BusinessCalendar()
+         return ShippingSetup(self._lanes.list_all(), self.tariff(), calendar)
+ 
+     def _packed_unit(self, sku: str) -> PackedUnit:
+diff --git a/tests/api/test_shipping_api.py b/tests/api/test_shipping_api.py
+index 472ae48..a4e9c5c 100644
+--- a/tests/api/test_shipping_api.py
++++ b/tests/api/test_shipping_api.py
+@@ -232,15 +232,6 @@ class TestShipmentEndpoints:
+         assert client.get("/shipments/shp-000001").json() == ham_shipment()
+         assert client.get("/orders/ord-000001/shipments").json() == [ham_shipment()]
+ 
+-    def test_post_shipment_promises_delivery_after_a_holiday(self, client: TestClient) -> None:
+-        holiday = client.post("/shipping/holidays", json={"day": "2026-03-04", "name": "Local holiday"})
+-        assert holiday.status_code == 201
+-
+-        response = ship(client, "HAM")
+-
+-        assert response.status_code == 201
+-        assert (response.json()["dispatch_date"], response.json()["promised_date"]) == ("2026-03-02", "2026-03-09")
+-
+     def test_get_shipping_plan_serves_the_rest_from_the_warehouse_that_covers_most_of_it(
+         self, client: TestClient
+     ) -> None:
+diff --git a/tests/services/test_shipping_service.py b/tests/services/test_shipping_service.py
+index f571139..8066439 100644
+--- a/tests/services/test_shipping_service.py
++++ b/tests/services/test_shipping_service.py
+@@ -1,5 +1,5 @@
+ import sqlite3
+-from datetime import UTC, date, datetime, time
++from datetime import date, time
+ 
+ import pytest
+ 
+@@ -220,15 +220,6 @@ class TestPlanParcel:
+         assert (plan.weight.actual_grams, plan.weight.volumetric_grams) == (9200, 23840)
+         assert (plan.route, plan.cost) == (Route(("H-BER",), eur(0), 0), eur(1590))
+ 
+-    def test_plan_parcel_skips_holidays_when_parcel_is_handed_over_before_easter(
+-        self, shipping: ShippingService, clock: FixedClock
+-    ) -> None:
+-        clock.set(datetime(2026, 4, 2, 14, 0, tzinfo=UTC))
+-
+-        plan = shipping.plan_parcel("BER", {"LAMP-BRASS": 1}, "DE-EAST")
+-
+-        assert (plan.dispatch_date, plan.delivery_date) == (date(2026, 4, 7), date(2026, 4, 8))
+-
+     def test_plan_parcel_raises_warehouse_not_connected_when_warehouse_has_no_hub(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

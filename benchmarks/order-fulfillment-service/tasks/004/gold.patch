@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/catalog/composition.py b/src/order_fulfillment/domain/catalog/composition.py
+index 38d050b..5b7d79c 100644
+--- a/src/order_fulfillment/domain/catalog/composition.py
++++ b/src/order_fulfillment/domain/catalog/composition.py
+@@ -103,7 +103,7 @@ def _expand_into(sku: str, quantity: int, graph: ComponentGraph, result: dict[st
+         result[sku] = result.get(sku, 0) + quantity
+         return
+     for component in components:
+-        _expand_into(component.sku, component.quantity, graph, result, (*path, sku))
++        _expand_into(component.sku, quantity * component.quantity, graph, result, (*path, sku))
+ 
+ 
+ def _depth(sku: str, graph: ComponentGraph, path: tuple[str, ...]) -> int:

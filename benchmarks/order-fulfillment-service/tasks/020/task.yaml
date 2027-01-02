@@ -1,0 +1,163 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-declined-payment-keeps-stock
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: A declined payment leaves the order open and its stock reserved.
+  category: state_management
+  tags:
+    - payments
+    - raise_inside_transaction
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: medium
+    overall: high
+  symptom_trap: true
+
+problem:
+  error_desc: When a card is declined, the API correctly answers 402, but nothing of the attempt remains. A declined attempt
+    must be kept as a declined payment of the order, and the order must be cancelled with reason `PAYMENT_DECLINED`, so that
+    its stock is free for other customers; repeating the request with the same key answers 402 again. Instead the order stays
+    open, keeps its stock reserved, and its payment list is empty.
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination": "DE-EAST"}`'
+    - 'And `POST /orders/ord-000001/payments` `{"payment_token": "tok_card_declined"}`, header `Idempotency-Key: pay-key-1`
+      → `402` `payment_declined`'
+    - When `GET /stock/CHAIR-OAK`
+  actual_behavior: '`200`, WH-NORTH `on_hand` 10, `reserved` 2, `available` 8; `total_available` 8. `GET /orders/ord-000001`
+    shows `PLACED` with allowed actions `PAY`, `CANCEL`; `GET /orders/ord-000001/payments` returns `[]`.'
+  expected_behavior: '`200`, WH-NORTH `on_hand` 10, `reserved` 0, `available` 10; `total_available` 10. The order is `CANCELLED`
+    with `cancellation_reason` `PAYMENT_DECLINED`; its payment list holds `pay-000001` with status `DECLINED` and `decline_reason`
+    `card_declined`.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The error for a declined payment is raised inside the transaction of the capture, so the rollback discards
+    the recorded declined payment, the cancellation of the order, the release of its stock and the events.
+  root_cause:
+    type: incorrect_control_flow
+    description: The raise for a declined payment happens inside the transaction block instead of after it commits.
+  locations:
+    - file: src/order_fulfillment/services/payments.py
+      symbol: PaymentService.capture
+      from_line: 65
+      to_line: 67
+  related_components:
+    - src/order_fulfillment/api/payments.py
+    - src/order_fulfillment/domain/payments
+    - src/order_fulfillment/persistence/payments.py
+    - src/order_fulfillment/persistence/database.py
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/services/inventory.py
+    - src/order_fulfillment/api/inventory.py
+  expected_files:
+    - src/order_fulfillment/services/payments.py
+    - tests/api/test_payments_api.py
+    - tests/api/test_reporting_api.py
+    - tests/persistence/test_reporting_queries.py
+    - tests/services/test_payment_capture.py
+    - tests/services/test_payment_refunds.py
+    - tests/services/test_reporting_service.py
+  expected_symbols:
+    - PaymentService.capture
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_402_and_cancels_order_when_payment_is_declined
+    - tests/api/test_reporting_api.py::TestKpiEndpoint::test_get_kpis_returns_order_payment_and_delivery_figures
+    - tests/persistence/test_reporting_queries.py::TestOrdersAndShipments::test_order_counts_give_placed_orders_and_how_many_of_them_were_cancelled
+    - tests/services/test_payment_capture.py::TestDecline::test_declined_capture_raises_payment_declined_and_records_the_attempt
+    - tests/services/test_payment_capture.py::TestDecline::test_declined_capture_cancels_the_order_and_gives_its_stock_back
+    - tests/services/test_payment_capture.py::TestIdempotency::test_capture_raises_payment_declined_again_when_key_of_a_declined_attempt_is_repeated
+    - tests/services/test_payment_capture.py::TestQueries::test_payments_for_order_lists_recorded_attempts
+    - tests/services/test_payment_refunds.py::TestRefundRejected::test_refund_raises_invalid_state_when_payment_was_declined
+    - tests/services/test_reporting_service.py::TestKpis::test_kpis_in_berlin_count_orders_payments_and_parcels_of_the_window
+    - tests/services/test_reporting_service.py::TestKpis::test_kpis_judge_punctuality_in_the_warehouse_time_zone_whatever_the_report_time_zone
+  pass_to_pass_tests:
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_captured_payment_and_marks_order_paid
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_the_same_payment_when_request_is_repeated
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_409_when_order_is_already_paid
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_409_when_key_was_used_for_another_order
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_409_when_reservation_has_run_out
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_404_when_order_is_unknown
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_422_when_idempotency_key_header_is_missing
+    - tests/api/test_payments_api.py::TestCapture::test_post_payment_returns_422_when_idempotency_key_is_malformed
+    - tests/services/test_inventory_reservations.py::TestRelease::test_release_frees_every_line_and_writes_released_event
+    - tests/services/test_inventory_reservations.py::TestRelease::test_release_is_rejected_and_stock_unchanged_when_already_released
+    - tests/services/test_inventory_reservations.py::TestRelease::test_release_raises_not_found_when_reservation_is_unknown
+    - tests/services/test_inventory_reservations.py::TestRelease::test_release_rolls_back_all_lines_when_stored_stock_is_inconsistent
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_releases_reservation_and_writes_released_then_cancelled_event
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_records_the_given_reason_for_a_paid_order
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_changes_nothing_when_order_is_already_cancelled
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_keeps_stock_reserved_when_order_has_already_shipped
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_raises_not_found_when_order_does_not_exist
+    - tests/services/test_payment_capture.py::TestCapture::test_capture_stores_payment_of_the_order_gross_and_marks_order_paid
+    - tests/services/test_payment_capture.py::TestCapture::test_capture_writes_order_paid_and_payment_captured_events
+    - tests/services/test_payment_capture.py::TestCapture::test_capture_confirms_the_reservation_and_keeps_the_stock_reserved
+    - tests/services/test_payment_capture.py::TestCapture::test_capture_succeeds_one_second_before_the_reservation_runs_out
+    - tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_is_rejected_without_charging_when_reservation_runs_out_at_this_instant
+    - tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_is_rejected_when_reservation_has_already_been_expired
+    - tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_is_rejected_without_charging_when_order_is_already_paid
+    - tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_is_rejected_without_charging_when_order_is_cancelled
+    - tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_raises_order_not_found_when_order_is_unknown
+    - tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_raises_invalid_request_without_charging_when_token_or_key_is_malformed[-key-1]
+    - tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_raises_invalid_request_without_charging_when_token_or_key_is_malformed[tok_visa-]
+    - tests/services/test_payment_capture.py::TestCaptureRejected::test_capture_rolls_back_everything_when_gateway_call_fails
+    - tests/services/test_payment_capture.py::TestIdempotency::test_capture_returns_recorded_payment_without_charging_again_when_key_is_repeated
+    - tests/services/test_payment_capture.py::TestIdempotency::test_capture_raises_key_reused_without_charging_when_key_belongs_to_another_order
+    - tests/services/test_payment_capture.py::TestIdempotency::test_retried_capture_after_lost_gateway_answer_charges_only_once
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/services/payments.py
+    - tests/api/test_payments_api.py
+    - tests/api/test_reporting_api.py
+    - tests/persistence/test_reporting_queries.py
+    - tests/services/test_payment_capture.py
+    - tests/services/test_payment_refunds.py
+    - tests/services/test_reporting_service.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 18

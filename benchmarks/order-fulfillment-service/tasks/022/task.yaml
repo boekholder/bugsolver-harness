@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=../../../task.schema.json
+id: ofs-expiry-after-customer-cancel
+repo_id: order-fulfillment-service
+
+metadata:
+  lang: python
+  lang_version: '3.14'
+  build_tool: ''
+  build_tool_version: ''
+  framework: fastapi
+  base_commit: 98a6cdfca3ef38ced4f6697e59775fd84749c856
+  title: The reaction to an expired reservation fails when the customer cancelled the order meanwhile.
+  category: state_management
+  tags:
+    - orders
+    - wrong_condition
+    - outbox_event
+    - concurrency
+  difficulty_dimensions:
+    localization: high
+    observability: high
+    repair: low
+    overall: high
+  symptom_trap: false
+
+problem:
+  error_desc: 'When the reservation of an unpaid order runs out, the order is cancelled in reaction to the expiry once the
+    outbox is dispatched. The customer may cancel the order in between: after the reservation has expired, before the reaction
+    runs. The reaction must then leave the cancelled order as it is, like any order that no longer awaits payment. Instead
+    the reaction fails for good: the dispatch counts it as dead and it stays in the list of dead outbox entries.'
+  reproduction_steps:
+    - Given a fresh instance of the service with an empty database; the clock reads 2026-03-02T09:30:00Z and only moves where
+      a step says "at …"
+    - 'And `POST /categories` `{"code": "FURNITURE", "name": "Furniture"}`'
+    - 'And `PUT /tax-rates/FURNITURE` `{"rate_bp": 1900}`'
+    - 'And `POST /products` `{"code": "CHAIR", "name": "Chair", "category_code": "FURNITURE", "attribute_names": ["wood"]}`'
+    - 'And `POST /products/CHAIR/variants` `{"sku": "CHAIR-OAK", "attributes": {"wood": "oak"}, "weight_grams": 6400, "dimensions":
+      {"length_mm": 450, "width_mm": 500, "height_mm": 900}}`'
+    - 'And `POST /price-lists` `{"code": "STANDARD", "name": "Standard", "currency": "EUR", "priority": 10, "valid_from":
+      "2026-01-01T00:00:00Z"}`'
+    - 'And `PUT /price-lists/STANDARD/prices/CHAIR-OAK` `{"unit_price": {"amount": "49.90", "currency": "EUR"}}`'
+    - 'And `POST /warehouses` `{"code": "WH-NORTH", "name": "North", "priority": 1}`'
+    - 'And `POST /warehouses/WH-NORTH/stock` `{"sku": "CHAIR-OAK", "quantity": 10}`'
+    - 'And `POST /shipping/hubs` `{"code": "HUB-BER", "name": "Berlin"}`'
+    - 'And `POST /shipping/zones` `{"code": "DE-EAST", "name": "East Germany", "hub_code": "HUB-BER", "delivery_days": 1}`'
+    - 'And at 2026-03-02T09:30:00Z: `POST /orders` `{"items": [{"sku": "CHAIR-OAK", "quantity": 2}], "currency": "EUR", "destination":
+      "DE-EAST"}`'
+    - 'And at 2026-03-02T09:45:00Z: `POST /reservations/expire` → `{"expired": ["res-000001"]}`'
+    - And `POST /orders/ord-000001/cancel` → `200`, `CANCELLED`, `CUSTOMER_REQUEST`
+    - And `POST /admin/outbox/dispatch`
+    - When `GET /admin/outbox/dead`
+  actual_behavior: '`200`, the dead list holds entry 6, `inventory.reservation_expired` for `res-000001`, `attempts` 1, `last_error`
+    `orders.cancel_unpaid_order: InvalidOrderTransitionError: cannot cancel order ''ord-000001'' in status CANCELLED`. The
+    dispatch before answered `200` `{"dispatched": 6, "retrying": 0, "dead": 1, "deferred": 0}`.'
+  expected_behavior: '`200`, the dead list is `[]`. The dispatch before answers `200` `{"dispatched": 7, "retrying": 0, "dead":
+    0, "deferred": 0}`; the order stays `CANCELLED` with `CUSTOMER_REQUEST`.'
+  constraints: []
+  evidence: []
+
+ground_truth:
+  description: The reaction to an expired reservation only leaves paid orders alone. An order that the customer cancelled
+    in the meantime is cancelled a second time, the transition fails and the outbox entry ends up dead.
+  root_cause:
+    type: incorrect_condition
+    description: The guard checks whether the order is PAID instead of whether it is no longer PLACED.
+  locations:
+    - file: src/order_fulfillment/services/orders.py
+      symbol: OrderService.cancel_for_expired_reservation
+      from_line: 150
+      to_line: 150
+    - file: src/order_fulfillment/events/handlers.py
+      symbol: subscriptions
+      from_line: 17
+      to_line: 18
+  related_components:
+    - src/order_fulfillment/api/outbox.py
+    - src/order_fulfillment/events/dispatcher.py
+    - src/order_fulfillment/domain/orders
+    - src/order_fulfillment/api/orders.py
+    - src/order_fulfillment/services/inventory.py
+  expected_files:
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/events/handlers.py
+    - tests/events/test_handlers.py
+    - tests/services/test_order_lifecycle.py
+  expected_symbols:
+    - OrderService.cancel_for_expired_reservation
+    - subscriptions
+
+patches:
+  setup_patch: ./setup.patch
+  test_patch: ./test.patch
+  gold_patch: ./gold.patch
+
+budget:
+  max_steps: 120
+  max_tokens: 4000000
+  timeout_s: 5400
+  max_model_calls: 160
+  max_tool_calls: 300
+  max_content_tokens: 16384
+  max_retries: 3
+
+evaluation:
+  fail_to_pass_tests:
+    - tests/events/test_handlers.py::TestExpiredReservation::test_expiry_event_for_an_order_cancelled_meanwhile_leaves_the_order_as_it_is
+    - tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_cancelled_order_unchanged
+  pass_to_pass_tests:
+    - tests/api/test_outbox_api.py::test_get_dead_lists_entries_that_failed_for_good
+    - tests/events/test_dispatcher.py::TestRetry::test_domain_error_makes_the_entry_dead_at_once
+    - tests/events/test_dispatcher.py::TestOrderPerAggregate::test_later_event_of_an_aggregate_waits_while_an_earlier_one_is_retrying
+    - tests/events/test_dispatcher.py::TestOrderPerAggregate::test_dead_event_holds_back_later_events_of_its_aggregate_until_it_is_requeued
+    - tests/events/test_handlers.py::TestExpiredReservation::test_expired_reservation_cancels_the_unpaid_order_once_events_are_dispatched
+    - tests/events/test_handlers.py::TestExpiredReservation::test_paid_order_is_not_cancelled_however_long_shipping_takes
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_expires_only_due_ones_in_expiry_order
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_writes_one_expired_event_per_reservation_at_current_time
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_returns_nothing_and_writes_nothing_on_second_run
+    - tests/services/test_inventory_reservations.py::TestExpireDueReservations::test_expire_due_reservations_ignores_fulfilled_and_released_reservations
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_releases_reservation_and_writes_released_then_cancelled_event
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_records_the_given_reason_for_a_paid_order
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_leaves_expired_reservation_alone_when_stock_was_already_freed
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_changes_nothing_when_order_is_already_cancelled
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_is_rejected_and_keeps_stock_reserved_when_order_has_already_shipped
+    - tests/services/test_order_lifecycle.py::TestCancelOrder::test_cancel_order_raises_not_found_when_order_does_not_exist
+    - tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_cancels_order_still_awaiting_payment
+    - tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_leaves_paid_order_unchanged
+    - tests/services/test_order_lifecycle.py::TestCancelForExpiredReservation::test_cancel_for_expired_reservation_raises_not_found_when_order_is_unknown
+  test_runner: unit-all
+
+constraints:
+  edit_scope:
+    - src/order_fulfillment/services/orders.py
+    - src/order_fulfillment/events/handlers.py
+    - tests/events/test_handlers.py
+    - tests/services/test_order_lifecycle.py
+  requirements:
+    - modify_only
+    - no_new_dependencies
+    - no_new_files
+    - no_deleted_files
+  max_changed_src_files: 1
+  max_changed_src_lines: 10

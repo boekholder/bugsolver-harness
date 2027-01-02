@@ -1,0 +1,131 @@
+diff --git a/src/order_fulfillment/domain/pricing/discounts.py b/src/order_fulfillment/domain/pricing/discounts.py
+index 85bebe5..b57ad0b 100644
+--- a/src/order_fulfillment/domain/pricing/discounts.py
++++ b/src/order_fulfillment/domain/pricing/discounts.py
+@@ -131,7 +131,7 @@ class DiscountRule:
+         if self.kind is DiscountKind.PERCENTAGE:
+             if self.amount is not None:
+                 raise InvalidDiscountError("a percentage discount has no amount")
+-            if type(self.percent_bp) is not int or not 0 < self.percent_bp <= BASIS_POINTS:
++            if type(self.percent_bp) is not int or not 0 < self.percent_bp < BASIS_POINTS:
+                 raise InvalidDiscountError(
+                     f"percentage must be between 1 and {BASIS_POINTS} basis points, got {self.percent_bp!r}"
+                 )
+diff --git a/tests/api/test_pricing_api.py b/tests/api/test_pricing_api.py
+index 97efddb..b3c80b3 100644
+--- a/tests/api/test_pricing_api.py
++++ b/tests/api/test_pricing_api.py
+@@ -204,28 +204,6 @@ class TestDiscountEndpoints:
+         assert created.json() == expected
+         assert priced.get("/discounts/OAK-3").json() == expected
+ 
+-    def test_post_discount_accepts_one_hundred_percent(self, priced: TestClient) -> None:
+-        body = {
+-            "code": "LAMP-FREE",
+-            "name": "Free lamp",
+-            "scope": "ITEM",
+-            "kind": "PERCENTAGE",
+-            "target": "LAMP-BRASS",
+-            "percent_bp": 10000,
+-            "valid_from": SINCE,
+-        }
+-
+-        created = priced.post("/discounts", json=body)
+-
+-        assert (created.status_code, created.json()["percent_bp"]) == (201, 10000)
+-        line = quote(priced, items=[{"sku": "LAMP-BRASS", "quantity": 2}], currency="EUR")["lines"][0]
+-        assert (line["subtotal"], line["net"], line["tax"], line["gross"]) == (
+-            money("25.80"),
+-            money("0.00"),
+-            money("0.00"),
+-            money("0.00"),
+-        )
+-
+     def test_post_discount_returns_409_when_code_exists(self, priced: TestClient) -> None:
+         priced.post("/discounts", json=ORDER_RULE)
+ 
+diff --git a/tests/domain/pricing/test_discounts.py b/tests/domain/pricing/test_discounts.py
+index e7f4e32..cca6c14 100644
+--- a/tests/domain/pricing/test_discounts.py
++++ b/tests/domain/pricing/test_discounts.py
+@@ -2,8 +2,6 @@ from datetime import UTC, datetime, timedelta
+ from typing import Any
+ 
+ import pytest
+-from hypothesis import given
+-from hypothesis import strategies as st
+ 
+ from order_fulfillment.domain.common import Money
+ from order_fulfillment.domain.pricing import (
+@@ -118,9 +116,6 @@ class TestValidation:
+         with pytest.raises(InvalidDiscountError):
+             DiscountRule(**fields)
+ 
+-    def test_percentage_rule_accepts_one_hundred_percent(self) -> None:
+-        assert pct("FREE", 10_000).percent_bp == 10_000
+-
+     def test_order_rule_accepts_a_minimum_subtotal_of_a_single_cent(self) -> None:
+         assert order_pct("BIG", 500, min_subtotal=eur(1)).min_subtotal == eur(1)
+ 
+@@ -270,41 +265,9 @@ class TestBestCombination:
+ 
+         assert best_combination(rules, eur(10000), 1) == applied(("ALSO-EARLY", 800))
+ 
+-    def test_rules_that_take_nothing_off_are_left_out(self) -> None:
+-        rules = [pct("FREE", 10_000, priority=1), off("FIVE", eur(500), priority=2)]
+-
+-        assert best_combination(rules, eur(4990), 1) == applied(("FREE", 4990))
+-
+     def test_best_combination_returns_nothing_when_no_rules_apply(self) -> None:
+         assert best_combination([], eur(10000), 1) == []
+ 
+-    @given(
+-        base=st.integers(0, 10**8),
+-        quantity=st.integers(1, 50),
+-        specs=st.lists(
+-            st.tuples(st.booleans(), st.integers(1, 10_000), st.integers(0, 5), st.booleans(), st.integers(1, 10**6)),
+-            max_size=6,
+-        ),
+-    )
+-    def test_best_combination_never_exceeds_base_and_beats_every_single_candidate(
+-        self, base: int, quantity: int, specs: list[tuple[bool, int, int, bool, int]]
+-    ) -> None:
+-        rules = [
+-            pct(f"R{i}", value, priority=priority, exclusive=exclusive)
+-            if is_pct
+-            else off(f"R{i}", eur(cents), priority=priority, exclusive=exclusive)
+-            for i, (is_pct, value, priority, exclusive, cents) in enumerate(specs)
+-        ]
+-
+-        result = best_combination(rules, eur(base), quantity)
+-        total = sum(discount.amount.cents for discount in result)
+-
+-        assert 0 <= total <= base
+-        assert all(discount.amount.cents > 0 for discount in result)
+-        for rule in rules:
+-            if rule.exclusive:
+-                assert total >= rule.discount_on(eur(base), quantity).cents
+-
+ 
+ class TestLineAndOrderDiscounts:
+     def test_line_discounts_ignore_rules_that_do_not_apply_to_the_line(self) -> None:
+diff --git a/tests/domain/pricing/test_quote.py b/tests/domain/pricing/test_quote.py
+index 455dd36..6d90c09 100644
+--- a/tests/domain/pricing/test_quote.py
++++ b/tests/domain/pricing/test_quote.py
+@@ -179,15 +179,6 @@ class TestDiscounts:
+         assert missed.order_discounts == ()
+         assert missed.lines[0].order_discount == eur(0)
+ 
+-    def test_fully_discounted_line_gets_no_share_of_order_discount(self) -> None:
+-        rules = [rule("FREE", DiscountScope.ITEM, 10_000, "GIFT"), rule("ALL", DiscountScope.ORDER, 1000)]
+-
+-        quote = build_quote([item("GIFT", 1, 990), item("CHAIR-OAK-L", 1, 4990)], rules, NOW, "EUR")
+-
+-        gift, chair = quote.lines
+-        assert (gift.net, gift.order_discount, gift.tax) == (eur(0), eur(0), eur(0))
+-        assert chair.order_discount == eur(499)
+-
+     def test_coupon_discount_applies_only_when_coupon_is_given(self) -> None:
+         rules = [rule("WELCOME", DiscountScope.ORDER, 1000, coupon_code="HELLO-26")]
+ 

@@ -1,0 +1,57 @@
+diff --git a/tests/api/test_orders_api.py b/tests/api/test_orders_api.py
+index 3649075..8d84e10 100644
+--- a/tests/api/test_orders_api.py
++++ b/tests/api/test_orders_api.py
+@@ -108,6 +108,14 @@ def test_post_orders_applies_coupon_to_the_totals(client: TestClient) -> None:
+     }
+ 
+ 
++def test_post_orders_rounds_tax_of_half_a_cent_up(client: TestClient) -> None:
++    order = place(client, items=[{"sku": "CHAIR-ASH-M", "quantity": 6}], currency="EUR", destination="DE-EAST")
++
++    line = order["lines"][0]
++    assert (line["net"], line["tax"], line["gross"]) == (money("223.50"), money("42.47"), money("265.97"))
++    assert order["totals"]["tax"] == money("42.47")
++
++
+ def test_post_orders_splits_order_discount_in_proportion_to_the_line_amounts(client: TestClient) -> None:
+     order = place(
+         client,
+diff --git a/tests/domain/pricing/test_tax.py b/tests/domain/pricing/test_tax.py
+index 76e2aaa..bb40b02 100644
+--- a/tests/domain/pricing/test_tax.py
++++ b/tests/domain/pricing/test_tax.py
+@@ -59,7 +59,7 @@ class TestTaxRateFor:
+ 
+ 
+ class TestTaxOn:
+-    @pytest.mark.parametrize(("net", "expected"), [(1949, 370), (1953, 371)])
++    @pytest.mark.parametrize(("net", "expected"), [(1949, 370), (1950, 371), (1953, 371)])
+     def test_tax_on_rounds_half_up_to_whole_cents(self, net: int, expected: int) -> None:
+         assert tax_on(eur(net), 1900) == eur(expected)
+ 
+diff --git a/tests/services/test_order_placement.py b/tests/services/test_order_placement.py
+index 25120ef..db0dae1 100644
+--- a/tests/services/test_order_placement.py
++++ b/tests/services/test_order_placement.py
+@@ -116,6 +116,20 @@ class TestPlaceOrder:
+         assert order.gross_total == eur(18518)
+         assert shop.orders.get_order(order.id) == order
+ 
++    def test_place_order_rounds_line_tax_of_half_a_cent_up(
++        self, connection: sqlite3.Connection, clock: FixedClock
++    ) -> None:
++        shop = order_shop(connection, clock)
++
++        order = shop.orders.place_order([("CHAIR-OAK-L", 5)], "EUR", "DE-EAST")
++
++        assert (order.lines[0].tax, order.net_total, order.tax_total, order.gross_total) == (
++            eur(4741),
++            eur(24950),
++            eur(4741),
++            eur(29691),
++        )
++
+     def test_place_order_keeps_agreed_prices_when_list_price_changes_afterwards(
+         self, connection: sqlite3.Connection, clock: FixedClock
+     ) -> None:

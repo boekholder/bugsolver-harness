@@ -1,0 +1,13 @@
+diff --git a/src/order_fulfillment/domain/pricing/discounts.py b/src/order_fulfillment/domain/pricing/discounts.py
+index b57ad0b..85bebe5 100644
+--- a/src/order_fulfillment/domain/pricing/discounts.py
++++ b/src/order_fulfillment/domain/pricing/discounts.py
+@@ -131,7 +131,7 @@ class DiscountRule:
+         if self.kind is DiscountKind.PERCENTAGE:
+             if self.amount is not None:
+                 raise InvalidDiscountError("a percentage discount has no amount")
+-            if type(self.percent_bp) is not int or not 0 < self.percent_bp < BASIS_POINTS:
++            if type(self.percent_bp) is not int or not 0 < self.percent_bp <= BASIS_POINTS:
+                 raise InvalidDiscountError(
+                     f"percentage must be between 1 and {BASIS_POINTS} basis points, got {self.percent_bp!r}"
+                 )

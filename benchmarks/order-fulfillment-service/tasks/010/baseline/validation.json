@@ -1,0 +1,127 @@
+{
+  "task_id": "ofs-money-float-parsing",
+  "ok": true,
+  "validated_at": "2027-01-02T15:24:29+01:00",
+  "errors": [],
+  "warnings": [],
+  "counts": {
+    "base-bug": {
+      "passed": 1382,
+      "failed": 5
+    },
+    "base-gold": {
+      "passed": 1387
+    },
+    "select-f2p": {
+      "passed": 5
+    },
+    "select-p2p": {
+      "passed": 25
+    }
+  },
+  "fail_to_pass_ids": [
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[1.15-115]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[0.29-29]",
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_put_price_returns_list_price_and_get_price_returns_it",
+    "tests.api.test_payments_api.TestRefund::test_post_refund_refunds_exactly_the_amount_sent",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_tariff_keeps_bracket_prices_to_the_cent"
+  ],
+  "pass_to_pass_ids": [
+    "tests.api.test_payments_api.TestRefund::test_post_refund_returns_payment_with_refund_split_over_lines",
+    "tests.api.test_payments_api.TestRefund::test_post_refund_returns_409_when_amount_exceeds_what_is_left",
+    "tests.api.test_payments_api.TestRefund::test_post_refund_returns_422_when_amount_is_not_positive",
+    "tests.api.test_payments_api.TestRefund::test_post_refund_returns_422_when_currency_differs_from_payment",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[12.30-1230]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[12.3-1230]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[1000-100000]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[-4.05--405]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_raises_invalid_amount_when_amount_or_currency_is_malformed[12.345-EUR]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_raises_invalid_amount_when_amount_or_currency_is_malformed[12,30-EUR]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_raises_invalid_amount_when_amount_or_currency_is_malformed[-EUR]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_to_money_raises_invalid_amount_when_amount_or_currency_is_malformed[1-eur]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_of_formats_cents_with_two_decimal_places[1230-12.30]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_of_formats_cents_with_two_decimal_places[5-0.05]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_of_formats_cents_with_two_decimal_places[0-0.00]",
+    "tests.api.test_pricing_api.TestMoneyModel::test_of_formats_cents_with_two_decimal_places[-405--4.05]",
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/NOPE/prices/CHAIR-OAK-L-unit_price0-404-unknown_price_list]",
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/BASE/prices/CHAIR-NONE-unit_price1-404-unknown_item]",
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/BASE/prices/CHAIR-OAK-L-unit_price2-422-currency_mismatch]",
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/BASE/prices/CHAIR-OAK-L-unit_price3-422-invalid_amount]",
+    "tests.api.test_pricing_api.TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/BASE/prices/CHAIR-OAK-L-unit_price4-422-invalid_price]",
+    "tests.api.test_pricing_api.TestDiscountEndpoints::test_post_discount_returns_201_and_get_returns_all_fields",
+    "tests.api.test_pricing_api.TestDiscountEndpoints::test_post_discount_keeps_target_percentage_minimum_quantity_and_end_of_an_item_rule",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_tariff_replaces_the_brackets_and_get_returns_them_by_weight",
+    "tests.api.test_shipping_api.TestNetworkEndpoints::test_put_tariff_returns_422_when_a_heavier_bracket_is_cheaper"
+  ],
+  "inputs": {
+    "base_commit": "98a6cdfca3ef38ced4f6697e59775fd84749c856",
+    "patches": {
+      "setup_patch": "4d8a30e1af957aa21b7e5473c50fc0b1246e3c9bd7da3946d744dd74903673ba",
+      "test_patch": "7682d6a6eb148c4c823eef7b5f7ed6a805faf933223fce0a3ef687cc3271e966",
+      "gold_patch": "39781f2e98d205a854535e5fa4a4581d68571adfa36c860be44d2dfbc2a6bb05"
+    },
+    "fail_to_pass_tests": [
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[1.15-115]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[0.29-29]",
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_put_price_returns_list_price_and_get_price_returns_it",
+      "tests/api/test_payments_api.py::TestRefund::test_post_refund_refunds_exactly_the_amount_sent",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_keeps_bracket_prices_to_the_cent"
+    ],
+    "pass_to_pass_tests": [
+      "tests/api/test_payments_api.py::TestRefund::test_post_refund_returns_payment_with_refund_split_over_lines",
+      "tests/api/test_payments_api.py::TestRefund::test_post_refund_returns_409_when_amount_exceeds_what_is_left",
+      "tests/api/test_payments_api.py::TestRefund::test_post_refund_returns_422_when_amount_is_not_positive",
+      "tests/api/test_payments_api.py::TestRefund::test_post_refund_returns_422_when_currency_differs_from_payment",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[12.30-1230]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[12.3-1230]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[1000-100000]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_converts_decimal_string_to_exact_cents[-4.05--405]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_raises_invalid_amount_when_amount_or_currency_is_malformed[12.345-EUR]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_raises_invalid_amount_when_amount_or_currency_is_malformed[12,30-EUR]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_raises_invalid_amount_when_amount_or_currency_is_malformed[-EUR]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_to_money_raises_invalid_amount_when_amount_or_currency_is_malformed[1-eur]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_of_formats_cents_with_two_decimal_places[1230-12.30]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_of_formats_cents_with_two_decimal_places[5-0.05]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_of_formats_cents_with_two_decimal_places[0-0.00]",
+      "tests/api/test_pricing_api.py::TestMoneyModel::test_of_formats_cents_with_two_decimal_places[-405--4.05]",
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/NOPE/prices/CHAIR-OAK-L-unit_price0-404-unknown_price_list]",
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/BASE/prices/CHAIR-NONE-unit_price1-404-unknown_item]",
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/BASE/prices/CHAIR-OAK-L-unit_price2-422-currency_mismatch]",
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/BASE/prices/CHAIR-OAK-L-unit_price3-422-invalid_amount]",
+      "tests/api/test_pricing_api.py::TestPriceEndpoints::test_put_price_returns_error_code_and_keeps_price_when_request_is_rejected[/price-lists/BASE/prices/CHAIR-OAK-L-unit_price4-422-invalid_price]",
+      "tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_returns_201_and_get_returns_all_fields",
+      "tests/api/test_pricing_api.py::TestDiscountEndpoints::test_post_discount_keeps_target_percentage_minimum_quantity_and_end_of_an_item_rule",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_replaces_the_brackets_and_get_returns_them_by_weight",
+      "tests/api/test_shipping_api.py::TestNetworkEndpoints::test_put_tariff_returns_422_when_a_heavier_bracket_is_cheaper"
+    ],
+    "runner": {
+      "name": "unit-all",
+      "description": "execute unit, integration and property-based tests via pytest",
+      "command": [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "target_args": [
+        "{target}"
+      ],
+      "timeout_s": 300,
+      "cwd": "order-fulfillment-service",
+      "scope": "tests",
+      "report": {
+        "format": "junit",
+        "args": [
+          "--junitxml={report}",
+          "-o",
+          "junit_family=xunit1"
+        ],
+        "env": [],
+        "path": "{report}"
+      }
+    },
+    "image": "bugfix-order-fulfillment-py314:latest"
+  }
+}
