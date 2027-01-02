@@ -254,6 +254,7 @@ class TestRunTests:
         desc = tools["run_tests"].description
         assert "- tests (default): unit tests\n" in desc
         assert "- .: whole suite [always runs completely]" in desc
+        assert "test groups inside a file cannot be selected" in desc
 
     def test_target_is_the_only_parameter(self, tools):
         assert list(tools["run_tests"].args) == ["target"]
@@ -302,7 +303,8 @@ class TestRunTests:
         ({"target": "-rf"}, "must not start with '-'"),
         ({"target": "tests/missing.py"}, "Not found"),
         ({"target": "secret/key.txt"}, "Reading not permitted"),
-        ({"target": "tests/test_app.py::test_add"}, "single tests cannot be selected"),
+        ({"target": "tests/test_app.py::test_add"}, "pass the file that contains them"),
+        ({"target": "tests/test_app.py::TestApp"}, "pass the file that contains them"),
     ])
     def test_rejected_without_exec(self, tools, sandbox, args, msg):
         out = call(tools, "run_tests", **args)

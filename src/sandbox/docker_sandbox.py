@@ -111,7 +111,8 @@ class Sandbox:
         rel = self.policy.rel(target) if target else None
         if rel and not self.policy.read(rel).exists():
             raise SandboxError(f"Not found: {target}. `target` must be an existing file or "
-                               "directory; single tests cannot be selected.")
+                               "directory; tests or test groups inside a file cannot be "
+                               "selected, pass the file that contains them.")
 
         runner, rel, note = self.runners.resolve(rel)
         res = self._run_runner(runner, lambda rf: self.runners.build_argv(runner, rel, rf))

@@ -92,8 +92,9 @@ def build_tools(sb: Sandbox, test_limits: OutputLimits = OutputLimits()) -> list
         return (f"{res.note}\n{out}" if res.note else out, ToolOutcome("ok", tests=_test_stats(res)))
 
     run_tests.__doc__ = (
-            "Runs tests and shows details of failing ones. `target`: optional test file or "
-            "directory (relative to the repo root); omit to run all default tests.\n"
+            "Runs tests and shows details of failing ones. `target`: optional path to an existing "
+            "test file or directory (relative to the repo root). Tests or test groups inside a file "
+            "cannot be selected; pass the whole file instead. Omit to run all default tests.\n"
             "Test locations:\n" + sb.runners.describe()
     )
     run_tests_tool = _agent_tool(run_tests)
